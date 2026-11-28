@@ -1,0 +1,30 @@
+# --- Real data must never be committed ---
+*.csv
+!testdata/**/*.csv
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+/data/
+/backup/
+*.age
+*.zip
+
+# --- Local config (may contain account names) ---
+config.local.*
+.env
+.env.*
+
+# --- Build output ---
+/bin/
+/dist/
+*.test
+*.out
+coverage.*
+
+# --- OS / editor ---
+.DS_Store
+.idea/
+.vscode/
