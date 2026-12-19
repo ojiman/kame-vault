@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# git pre-push hook: the repository is public, so check for real data before
+# anything leaves this machine. CI runs later, after the push is already public.
+#
+# Enable once per clone (the owner runs this; agents are not allowed to):
+#   git config core.hooksPath .githooks
+#
+# Runs only the data checks: no project code runs here.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec bash scripts/check.sh --data-only
