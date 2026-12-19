@@ -1,0 +1,32 @@
+# kame-vault
+
+A self-hosted app for household accounts and asset tracking, for users in Japan.
+
+- **Your data stays on your machine.** No bank or card login data is stored.
+  No transaction data is sent to outside services. No telemetry.
+- **Monthly, not real-time.** You download the official CSV files from your bank,
+  card, and securities company once a month, and import them ("monthly close").
+- **One plugin per institution.** Each bank, card, or securities company is
+  supported by its own import plugin. The core does not know any institution.
+- **Japan first.** Shift_JIS CSV files, NISA and taxable accounts, and Japanese
+  national holidays are supported from the start.
+
+## Status
+
+Design phase. No code yet. The design is made in public, in pull requests.
+
+## How this project is built
+
+This project is built by one person together with AI coding agents.
+Requirements, design decisions (ADRs), and reviews are kept in this
+repository and its pull requests, so the whole process can be followed.
+
+## Important rule
+
+**Never commit real data.** CSV files, database files, and backups must stay
+outside this repository. See [.gitignore](.gitignore). Test data must be
+made-up (dummy) data.
+
+## License
+
+[MIT](LICENSE)
