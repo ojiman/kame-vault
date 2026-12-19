@@ -1,25 +1,41 @@
 #!/usr/bin/env bash
 # Every check that must pass before a pull request is merged.
 #
-#   scripts/check.sh             all checks (CI, and before opening a PR)
-#   scripts/check.sh --data-only only the "no real data" checks: fast, and runs
-#                                no project code (Stop hook, pre-push hook)
+#   scripts/check.sh               all checks (CI, and before opening a PR)
+#   scripts/check.sh --data-only   only the "no real data" checks on the files
+#                                  in the index: fast, runs no project code
+#                                  (Stop hook)
+#   scripts/check.sh --pushed R    the "no real data" checks on every file
+#                                  added or changed in the commits being pushed
+#                                  to remote R. Reads git's pre-push input on
+#                                  stdin (pre-push hook)
 #
-# Lists every failure, then exits non-zero if there was any.
+# Lists every failure, then exits non-zero if there was any. If the list of
+# files cannot be made, that is a failure too: no list, no pass.
+# Works with bash 3.2 (macOS /bin/bash).
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 
-data_only=false
-[ "${1:-}" = "--data-only" ] && data_only=true
+mode=all
+remote=""
+case "${1:-}" in
+  --data-only) mode=data ;;
+  --pushed) mode=pushed; remote=${2:-origin} ;;
+  "") ;;
+  *) echo "usage: check.sh [--data-only | --pushed <remote>]" >&2; exit 2 ;;
+esac
 
 failures=()
 fail() { failures+=("$1"); }
 
-# --- 1. No real data in the repository --------------------------------------
-# Paths are read NUL-separated, so names with Japanese or other non-ASCII
-# characters are seen exactly as they are (git would quote them otherwise).
-while IFS= read -r -d '' f; do
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/kv-check.XXXXXX") || { echo "check.sh: cannot make a temp dir" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+
+# --- 1. No real data ----------------------------------------------------------
+# check_file <path> <size in bytes, or empty if unknown>
+check_file() {
+  local f=$1 size=$2 base lower
   base=${f##*/}
   lower=$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')
 
@@ -27,11 +43,11 @@ while IFS= read -r -d '' f; do
   # databases, backups, archives, local config, secrets.
   case "$lower" in
     *.sqlite|*.sqlite3|*.db|*.db-*|*.sqlite-*|*.sqlite3-*|*.zip|*.age|*.bak)
-      fail "database or backup file: $f"; continue ;;
+      fail "database or backup file: $f"; return ;;
   esac
   case "$base" in
     .env|.env.*|config.local.*|kv.json)
-      fail "local config or secrets file: $f"; continue ;;
+      fail "local config or secrets file: $f"; return ;;
   esac
 
   # Statement-like files only inside a testdata/ folder.
@@ -39,33 +55,82 @@ while IFS= read -r -d '' f; do
     *.csv|*.tsv|*.txt|*.xls|*.xlsx|*.ofx|*.qfx)
       case "/$f" in
         */testdata/*) ;;
-        *) fail "data file outside testdata/: $f"; continue ;;
+        *) fail "data file outside testdata/: $f"; return ;;
       esac ;;
   esac
 
   # Dummy test files are small. A large file in testdata/ is probably real.
   case "/$f" in
     */testdata/*)
-      if [ -f "$f" ]; then
-        size=$(wc -c < "$f" | tr -d ' ')
-        [ "$size" -le 102400 ] || fail "testdata file over 100 KB (real export?): $f"
+      if [ -n "$size" ] && [ "$size" -gt 102400 ]; then
+        fail "testdata file over 100 KB (real export?): $f"
       fi ;;
   esac
-done < <(git ls-files -z)
+}
 
-# --- 2. Go checks (once there is Go code) -----------------------------------
-# These run project code, so they are skipped with --data-only.
-if [ "$data_only" = false ] && [ -f go.mod ]; then
+if [ "$mode" = pushed ]; then
+  # Input lines: <local ref> <local sha> <remote ref> <remote sha>
+  zero=0000000000000000000000000000000000000000
+  : > "$tmp/commits"
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    [ -n "${local_sha:-}" ] || continue
+    [ "$local_sha" = "$zero" ] && continue          # deleting a remote ref
+    if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+      # New branch (or unknown remote state): everything not yet on the remote.
+      git rev-list "$local_sha" --not --remotes="$remote" >> "$tmp/commits" \
+        || fail "cannot list the commits to push for $local_ref"
+    else
+      git rev-list "$remote_sha..$local_sha" >> "$tmp/commits" \
+        || fail "cannot list the commits to push for $local_ref"
+    fi
+  done
+  while read -r commit; do
+    [ -n "$commit" ] || continue
+    # Raw records: ":<old mode> <new mode> <old sha> <new sha> <status>" NUL "<path>" NUL
+    if ! git diff-tree -r -z --root --no-commit-id --no-renames --diff-filter=AMT \
+         "$commit" > "$tmp/tree"; then
+      fail "cannot list the files of commit $commit"
+      continue
+    fi
+    while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+      new_sha=$(printf '%s' "$meta" | cut -d' ' -f4)
+      new_mode=$(printf '%s' "$meta" | cut -d' ' -f2)
+      size=""
+      [ "$new_mode" = 160000 ] || size=$(git cat-file -s "$new_sha" 2>/dev/null) \
+        || fail "cannot read the size of $path in commit $commit"
+      check_file "$path" "$size"
+    done < "$tmp/tree"
+  done < "$tmp/commits"
+else
+  # Files in the index, read NUL-separated so non-ASCII names are exact.
+  if git ls-files -z > "$tmp/files"; then
+    while IFS= read -r -d '' f; do
+      size=""
+      [ -f "$f" ] && size=$(wc -c < "$f" | tr -d ' ')
+      check_file "$f" "$size"
+    done < "$tmp/files"
+  else
+    fail "cannot list the files in the repository (git ls-files failed)"
+  fi
+fi
+
+# --- 2. Go checks (once there is Go code) -------------------------------------
+# These run project code, so only the full mode runs them.
+if [ "$mode" = all ] && [ -f go.mod ]; then
   unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l 2>&1)
   [ -z "$unformatted" ] || fail "gofmt needed: $(echo "$unformatted" | tr '\n' ' ')"
   go vet ./... || fail "go vet"
   go test ./... || fail "go test"
 fi
 
-# --- Result -----------------------------------------------------------------
+# --- Result -------------------------------------------------------------------
 if [ ${#failures[@]} -gt 0 ]; then
   echo "check.sh: ${#failures[@]} failure(s):" >&2
   for f in "${failures[@]}"; do echo "  - $f" >&2; done
   exit 1
 fi
-echo "check.sh: all checks passed$($data_only && echo ' (data only)')"
+case "$mode" in
+  all) echo "check.sh: all checks passed" ;;
+  data) echo "check.sh: all checks passed (data only)" ;;
+  pushed) echo "check.sh: all checks passed (pushed commits)" ;;
+esac

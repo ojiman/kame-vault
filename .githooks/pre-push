@@ -2,10 +2,15 @@
 # git pre-push hook: the repository is public, so check for real data before
 # anything leaves this machine. CI runs later, after the push is already public.
 #
+# Checks every file added or changed in every commit being pushed, not only
+# the current tree: a file added in one commit and deleted in the next would
+# still be published.
+#
 # Enable once per clone (the owner runs this; agents are not allowed to):
 #   git config core.hooksPath .githooks
 #
 # Runs only the data checks: no project code runs here.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
-exec bash scripts/check.sh --data-only
+# $1 = remote name; git's list of refs to push arrives on stdin.
+exec bash scripts/check.sh --pushed "${1:-origin}"
