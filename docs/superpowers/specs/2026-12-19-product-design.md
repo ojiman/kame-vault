@@ -317,15 +317,17 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 ### 6.6 Net worth
 
 - Net worth on a date = assets − liabilities, **only if the liabilities for
-  that date are known**. They are known when:
-  - at least one liability account was **open on that date** (opened on or
-    before it, and not closed before it), and every such account has a
-    balance snapshot on or before that date (within the same period); or
-  - the user marked that period as having no debt (`kv balance no-debt`).
-  With no liability account open on that date and no mark, liabilities are
-  **unknown**, not zero. Accounts therefore need `opened_at` (and the existing
-  `closed_at`); when `opened_at` is not set, the account counts as open only
-  from its first balance snapshot.
+  that date are known**. For each liability account, its state on a date is:
+  - *not open*: `closed_at` is before the date, or `opened_at` is set and is
+    after the date;
+  - *known*: open, with a balance snapshot on or before the date (within the
+    same period);
+  - *unknown*: anything else, **including** an account with no `opened_at` on
+    a date before its first snapshot (it may already have existed).
+  Liabilities are known when the user marked that period as having no debt
+  (`kv balance no-debt`), or when no account is *unknown* and at least one is
+  *known*. Otherwise they are **unknown**, not zero. To show net worth for
+  older dates, the user sets `opened_at` on their liability accounts.
 - When liabilities are unknown (for example, migrated history without debt
   data), the asset history view shows total assets for that date and leaves
   net worth empty. It never shows assets as net worth.
@@ -356,7 +358,18 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   example `2026-11`). The app turns it into a date with the ME period rule:
   `cutover_date` = the start of the next ME period (for example the start of
   ME `2026-12`). Months with no rows are no problem, because no transaction
-  dates are used. It is applied
+  dates are used.
+- **The cutover period must be complete.** The ME file of the cutover period
+  must have been exported after that period ended; otherwise its last days are
+  in neither source. The ME files do not say when they were exported, so:
+  - the user must confirm it: `migration.cutover_export_complete: true` in
+    `kv.json`. Without it, `kv import` refuses to apply a cutover;
+  - as a safety net, if the cutover file's modification time is before
+    `cutover_date`, the import stops (the file was certainly exported too
+    early). A later time is not proof, because copying a file changes it.
+- **No gap on the new side.** For each account with ME history, the import
+  report warns when the new source's first row (or the plugin's `Coverage`
+  start) is after `cutover_date`, so the user can download an earlier file. It is applied
   **at import time**, with the same date for both sides:
   - `mf_me` rows with `source_period` after the cutover label are skipped.
   - For any other plugin, rows of an account that also has ME history and that
@@ -461,6 +474,10 @@ period function reads it from there. Holidays are not computed by rule.
   are used instead). `kv share show` is the only exception, under the rules
   above. Commands that only make sense for a person (`kv review`,
   `kv share prepare`, `kv held list`) refuse to run in agent mode.
+- **No file names on the input side either.** In agent mode, `kv import` takes
+  no file arguments: only `kv import --inbox`, which imports every file in the
+  inbox folder and reports batch IDs. How files get into the inbox (the user,
+  or the user's own download tooling) is outside kv.
 - The docs tell users to also block their agent from reading `KV_DATA_DIR` and
   the inbox folder in the agent's own permission settings, because an agent
   with file access could read the files directly.
@@ -506,7 +523,8 @@ Access **[Builder]**:
 ## 11. CLI (sketch)
 
 ```
-kv import [--plugin <id>] <file>... [--dry-run]
+kv import [--plugin <id>] <file>... [--dry-run]   # person only
+kv import --inbox [--dry-run]                     # all files in the inbox folder
 kv held list | keep <batch>:<line>... | drop <batch>:<line>...
 kv review                     # uncategorized rows
 kv share prepare               # person only: preview, edit, approve (section 8)
@@ -542,9 +560,10 @@ kv serve [--addr 127.0.0.1:8080]
 | Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
+| Migration | cutover without `cutover_export_complete` refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
-| Net worth | known liabilities, unknown liabilities (empty, not assets) |
+| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero) |
 | AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
