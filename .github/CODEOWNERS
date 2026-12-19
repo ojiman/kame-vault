@@ -1,0 +1,10 @@
+# Changes to these paths need the owner's review.
+# They define the rules, checks, and dependencies that keep this project safe.
+/.github/           @ojiman
+/.claude/           @ojiman
+/AGENTS.md          @ojiman
+/REVIEW.md          @ojiman
+/scripts/check.sh   @ojiman
+/tests/acceptance/  @ojiman
+/go.mod             @ojiman
+/go.sum             @ojiman
