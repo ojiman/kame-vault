@@ -22,6 +22,9 @@ The design is `docs/superpowers/specs/2026-12-19-product-design.md`.
 - Each finding: severity (**P1** blocks merge, **P2** should fix, **nit**),
   file and line, and **evidence**: a failing input, a command, or the exact
   text in the design it breaks. No evidence, no finding.
+- For new or changed files in `testdata/`: check that the values are
+  obviously made up (for example dates in 2099, names like `EXAMPLE STORE`).
+  A small real file looks the same to `scripts/check.sh` as a dummy one.
 - **At most 3 nits** per review. Leave the rest out.
 - Do not ask for features the design does not ask for.
 

@@ -16,18 +16,25 @@ leaks here cannot be taken back. So:
 
 ## Real statement files
 
-The owner allows reading real CSV files on this machine, to write a format
-document (`docs/plugins/<id>.md`) or to debug a parser, because guessing a
-format is worse. What you take from them is the **structure** only: columns,
-encoding, quirks. Never write a real value anywhere: not in the repository,
-commits, PR text, issues, test data, or memory. Auto memory is off in this
-project for that reason (`.claude/settings.json`); agents with their own
-memory should not save anything from these files either.
+Agents never open real statement files. Whatever an agent reads goes to its
+model provider, so reading is already sharing.
+
+To learn a format, the owner runs `python3 scripts/csv-shape.py <file>` on
+their own machine. It prints the structure (encoding, field kinds, lengths)
+and no values. The owner reads the output, and then gives it to the agent.
+The agent writes `docs/plugins/<id>.md` and made-up test data from that
+output alone. If a field cannot be understood from its shape, ask the owner
+to describe it in words.
+
+Auto memory is off in this project (`.claude/settings.json`). Agents with
+their own memory should not save anything about real data either.
 
 ## How to check your work
 
 `bash scripts/check.sh` runs every check a PR must pass. CI runs the same
-script, and a Stop hook runs it before Claude Code finishes.
+script. The Stop hook and the git pre-push hook run its `--data-only` part,
+which runs no project code. The owner enables the pre-push hook once per clone
+with `git config core.hooksPath .githooks`; agents may not change it.
 
 ## Where things are decided
 
