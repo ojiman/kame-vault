@@ -211,11 +211,14 @@ config, never in this repository.
 2. `smbc_card` (Sumitomo Mitsui Card), `sony_bank` (Sony Bank), `nomura`
    (Nomura Securities), in this order. **[Decided]** (the owner's own
    institutions)
-   For each, the owner downloads a real CSV on their own machine. The builder
-   reads it there and writes `docs/plugins/<id>.md` with the structure only and
-   dummy examples, before the parser is written. Real files never leave the
-   owner's machine and are never committed. Formats are never guessed: if no
-   real file is available yet, the plugin waits.
+   For each, the owner downloads a real CSV and runs
+   `scripts/csv-shape.py` on it on their own machine. The script prints the
+   structure (encoding, field kinds and lengths) and no values. The owner
+   checks the output and gives it to the builder, who writes
+   `docs/plugins/<id>.md` and made-up test data from it, before the parser is
+   written. **Agents never open real files**: whatever an agent reads goes to
+   its model provider. **[Decided]** Real files are never committed. Formats
+   are never guessed: if no shape output is available yet, the plugin waits.
 
 ## 6. Data model
 

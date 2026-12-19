@@ -1,6 +1,6 @@
 # --- Real data must never be committed ---
 *.csv
-!testdata/**/*.csv
+!**/testdata/**/*.csv
 *.sqlite
 *.sqlite3
 *.db
