@@ -6,16 +6,16 @@ output, and only then gives it to an AI agent. The agent writes the format
 document and dummy test data from the shape alone (AGENTS.md).
 
     python3 scripts/csv-shape.py <file.csv>
-    python3 scripts/csv-shape.py <file.csv> --show-line 3
 
 Every field is replaced by its kind: DATE(yyyy/mm/dd), TIME, NUM, TEXT, or
 EMPTY. Consecutive records with the same field count and compatible kinds are
 merged. Each field shows what was seen in it, for example NUM{-,comma}[1-6]
 (digits) or TEXT{ascii,ja,sometimes-empty}[3-24] (characters).
 
---show-line N prints line N as it is. Use it only for a column header line
-after checking that it holds no personal data (some files put a name or a
-card number in the first lines).
+The output never contains a value, not even a column header, because some
+files put a name or a card number in their first lines. Column names are
+needed to write a parser: the owner looks at the header line on their own
+machine and types the names into the format document, or tells the agent.
 
 Python standard library only.
 """
@@ -99,8 +99,10 @@ def main() -> int:
     if not args or args[0] in ("-h", "--help"):
         print(__doc__)
         return 2
+    if len(args) != 1:
+        print("usage: csv-shape.py <file.csv>", file=sys.stderr)
+        return 2
     path = args[0]
-    show = int(args[args.index("--show-line") + 1]) if "--show-line" in args else None
 
     raw = open(path, "rb").read()
     encoding = None
@@ -152,12 +154,6 @@ def main() -> int:
         print("%s: %d fields: %s" % (where, len(cols), " | ".join(str(c) for c in cols)))
     print()
 
-    if show is not None:
-        print()
-        if 1 <= show <= len(rows):
-            print("record %d as it is: %s" % (show, rows[show - 1]))
-        else:
-            print("record %d: out of range" % show)
     return 0
 
 
