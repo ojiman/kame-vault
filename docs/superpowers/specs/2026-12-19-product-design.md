@@ -363,9 +363,10 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   must have been exported after that period ended; otherwise its last days are
   in neither source. The ME files do not say when they were exported, so:
   - the user must confirm it with `kv migrate confirm` (person only). This
-    stores, in the database, the cutover label and the SHA-256 of the ME file
-    for that period. If the cutover label in `kv.json` or that file changes,
-    the confirmation no longer counts and the import asks again. Without a
+    stores, in the database, the cutover label, the ME period rule, the
+    computed `cutover_date`, and the SHA-256 of the ME file for that period.
+    If any of these changes (for example the ME period rule in `kv.json`), the
+    confirmation no longer counts and the import asks again. Without a
     valid confirmation, `kv import` refuses to apply a cutover;
   - as a safety net, if the cutover file's modification time is before
     `cutover_date`, the import stops (the file was certainly exported too
@@ -381,9 +382,11 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     `kv.json`. This comes from the config, not from what is already in the
     database, so the result does not depend on import order (for example,
     when ME files and card files are in the inbox together).
-  - If `kv.json` has `mf_me` account refs but no cutover yet, rows of other
-    plugins for ME accounts are not imported; the report says the cutover is
-    missing. Accounts that are not ME accounts are not limited.
+  - If `kv.json` has `mf_me` account refs but no valid cutover yet, a file
+    from another plugin that has **any** row for an ME account is not imported
+    at all (no batch is committed, so its hash is not recorded). The report
+    says the cutover is missing. After the cutover is set and confirmed, the
+    same file can simply be imported again. Accounts that are not ME accounts are not limited.
   - Every skipped row is counted in the import report, never silent.
   When the cutover is decided is the user's choice; the app does not assume one.
 - **Verify.** `kv verify mf_me <folder>` compares the database with the export
@@ -570,7 +573,7 @@ kv serve [--addr 127.0.0.1:8080]
 | Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
-| Migration | cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; other plugins' rows for ME accounts refused while no cutover is set; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
+| Migration | cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero) |
