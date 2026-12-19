@@ -30,6 +30,8 @@ are made in public pull requests. **[Decided]**
 ### 1.1 Why
 
 1. **Security.** Do not give financial data or login data to outside services.
+   The one exception is section 8: descriptions of uncategorized rows, shown to
+   an AI only when the user agrees, for that run.
 2. **Cost.** No monthly fee.
 3. **Portfolio.** Show the product and the AI-assisted way it was built.
 
@@ -224,7 +226,7 @@ The earlier data model stays, with these changes.
 1. Keep the source: every row points to its import batch and source line, and
    the raw file is archived. This is for tracing and checking, not for
    rebuilding: v1 has **no rebuild command**. User judgments (categories,
-   `--keep`, balances) live only in the database, so the database is what gets
+   kept held rows, balances) live only in the database, so the database is what gets
    backed up. **[Builder]**
 2. Import is idempotent.
 3. Money is integer. Native amount in minor units with its currency, and a
@@ -246,8 +248,9 @@ The earlier data model stays, with these changes.
 | `balance_snapshots` | account, date, native amount, `amount_jpy` |
 | `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
-| `fx_rates` | date, currency, rate. Entered by hand or read from a bank CSV. |
+| `fx_rates` | date, currency, `rate_micro` (see 6.5). Entered by hand or read from a bank CSV. |
 | `import_batches` | plugin ID, file name, `file_sha256` UNIQUE, raw path, counts, status |
+| `held_rows` | rows held back as possible duplicates (6.4): batch, line, parsed values, state (`held`, `kept`, `dropped`) |
 
 ### 6.3 `transactions`
 
@@ -257,12 +260,13 @@ The earlier data model stays, with these changes.
 | `date` | date of use, when the source has both use and posting dates |
 | `amount` | minor units of `currency`. Negative = money out |
 | `currency` | `JPY`, `USD`, ... |
-| `amount_jpy` | integer yen. Equal to `amount` for JPY. For other currencies, `amount × rate` of that date, rounded half away from zero. NULL when no rate exists |
+| `amount_jpy` | integer yen. Equal to `amount` for JPY. For other currencies, see 6.5. NULL when no rate exists |
 | `description`, `memo` | |
 | `category_id`, `category_by` | |
 | `source_category` | the category text from the source, if any (ME), kept as it is |
 | `is_transfer`, `include_in_totals` | |
 | `period` | `YYYY-MM`, cached from the period function |
+| `source_period` | migration rows only: the period label the source gave the row (for ME, from the file name), kept as it is. Used by the migration cutover and `kv verify` (6.7) |
 | `plugin_id`, `external_id`, `identity_key` | see 6.4 |
 | `import_batch_id`, `source_line` | |
 
@@ -275,14 +279,19 @@ Two different checks, with two different jobs:
 2. **Same transaction in another file** (for example, two downloads with
    overlapping dates).
    - If the source has an `ExternalID`, unique key `(plugin_id, external_id)`.
-   - Otherwise `identity_key = hash(account, date, amount, normalized
-     description)`. For each key, the import counts `k` rows in the new file
+   - Otherwise `identity_key = hash(account, date, currency, amount,
+     normalized description)`. For each key, the import counts `k` rows in the new file
      and `m` rows already stored for the same account. It inserts `k − m`
      rows when `k > m`, and none otherwise.
-   - Rows held back this way are **never dropped silently**. The dry-run
-     report lists them with file and line, and the user can force them in with
-     `kv import --keep <line>...`. This covers the rare case of two real,
-     identical purchases that arrive in two different files.
+   - Rows held back this way are **never dropped silently**. They are stored
+     in a `held_rows` table with their batch, file, line, and parsed values,
+     and the import report lists how many there are. After the import,
+     `kv held list` shows them and `kv held keep <batch>:<line>...` inserts
+     the chosen ones (`kv held drop` marks them as real duplicates). This works
+     after the file was committed, so the file never needs to be imported
+     again, and `<batch>:<line>` is exact even when one import had several
+     files. This covers the rare case of two real, identical purchases that
+     arrive in two different files.
 
 Cross-source duplicates (the same purchase from the ME export and from a card
 CSV) are avoided by the migration cutover (section 6.7), not by matching.
@@ -291,6 +300,15 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 
 - Income, spending, category totals, and budget vs. actual use `amount_jpy`
   only, where `include_in_totals = 1` and `is_transfer = 0`.
+- Conversion. A rate is "yen per **one major unit**" (for example 150.25 yen
+  per 1 USD). It is stored as an integer in millionths of a yen
+  (`rate_micro = 150250000`). Each currency has a fixed number of minor digits
+  (ISO 4217: JPY 0, USD 2, EUR 2). Then
+  `amount_jpy = round_half_away_from_zero(amount × rate_micro / (10^digits × 10^6))`,
+  computed with `math/big` so it cannot overflow. Example: 100 cents
+  (1.00 USD) at 150.25 → 150 yen. The rate is the one for the transaction date;
+  if there is none for that date, the latest earlier rate within 7 days;
+  otherwise NULL. **[Builder]**
 - Rows with `amount_jpy` NULL are left out of totals. Every view that leaves
   rows out shows "N rows not converted" with a link to them.
 - Transfers between the user's own accounts are not income or spending.
@@ -298,9 +316,13 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 ### 6.6 Net worth
 
 - Net worth on a date = assets − liabilities, **only if the liabilities for
-  that date are known**: every liability account has a balance snapshot on or
-  before that date (within the same period), or the user marked that there was
-  no debt.
+  that date are known**. They are known when:
+  - there is at least one liability account, and every liability account that
+    was open on that date has a balance snapshot on or before that date
+    (within the same period); or
+  - the user marked that period as having no debt (`kv balance no-debt`).
+  With no liability accounts and no mark, liabilities are **unknown**, not
+  zero.
 - When liabilities are unknown (for example, migrated history without debt
   data), the asset history view shows total assets for that date and leaves
   net worth empty. It never shows assets as net worth.
@@ -317,19 +339,26 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   `source_category` is kept.
 - **Default category tree.** The app ships a small default tree. Its contents
   are decided with the owner in a separate pull request. **[Decided]**
-- **Cutover.** The user sets one `migration.cutover` period (for example
-  `2026-11`). It is applied **at import time**:
-  - `mf_me` rows in a period after the cutover are skipped.
+- **ME periods.** ME files are split by ME's own closing period, which may not
+  match the app's period settings. The plugin passes the label from the file
+  name; it is stored in `source_period` and never recalculated. The app's
+  `period` is still calculated for every row, so views use one rule. Users who
+  want old and new periods to line up set the app's period to match ME's.
+- **Cutover.** The user sets one `migration.cutover` **ME period label** (for
+  example `2026-11`). The app turns it into a date: the day after the last date
+  of that ME period, taken from the ME files (`cutover_date`). It is applied
+  **at import time**, with the same date for both sides:
+  - `mf_me` rows with `source_period` after the cutover label are skipped.
   - For any other plugin, rows of an account that also has ME history and that
-    fall in or before the cutover are skipped.
+    are dated before `cutover_date` are skipped.
   - Accounts with no ME history are not limited.
   - Every skipped row is counted in the import report, never silent.
   When the cutover is decided is the user's choice; the app does not assume one.
 - **Verify.** `kv verify mf_me <folder>` compares the database with the export
-  files, for every period up to the cutover: number of rows, sum of included
-  income, sum of included spending, number of transfers, and for asset history
-  the total of each asset class on each date. Pass = every number matches
-  exactly. The output contains only pass/fail per period and the names of the
+  files, grouped by `source_period`, for every ME period up to the cutover:
+  number of rows, sum of included income, sum of included spending, number of
+  transfers, and for asset history the total of each asset class on each date.
+  Pass = every number matches exactly. The output contains only pass/fail per period and the names of the
   checks that failed, so it can be shared without showing data.
 
 ## 7. Closing period
@@ -341,12 +370,17 @@ The user sets **[Builder]** (defaults in brackets):
   Japanese national holiday: `none`, `previous_business_day`,
   `next_business_day` [`none`]
 
-The label of a period is the calendar month in which it **ends**.
+The label of a period is defined by `start_of` below: it is the month in
+which the **unshifted** period ends. The shift moves the start date only; it
+never changes which label a period has. So labels never collide and never skip,
+even when a shifted period ends in the next calendar month. Example:
+`start_day = 1`, `shift = next_business_day`: 2026-02-01 and 2026-03-01 are
+Sundays, so `2026-02` runs from 2026-02-02 to 2026-03-01.
 
 ```
 start_of(label YYYY-MM):
     d = start_day of the month before YYYY-MM   (if start_day = 1: day 1 of YYYY-MM)
-    apply shift while d is Sat, Sun, or a holiday
+    move d by the shift setting while d is Sat, Sun, or a holiday
     return d
 period_of(date) = the label L where start_of(L) <= date < start_of(L + 1)
 ```
@@ -378,13 +412,34 @@ period function reads it from there. Holidays are not computed by rule.
   The default and only v1 allowlist is **`description`**. No amounts, dates,
   accounts, or memos.
 - `kv review --for-ai` prints the unique descriptions of uncategorized rows
-  (deduplicated, no other fields) as JSON. `kv review apply <file>` takes
+  (deduplicated, no other fields) as JSON. Before printing, it:
+  - leaves out rows marked as transfers (bank transfer descriptions often
+    contain people's names);
+  - replaces every run of 4 or more digits with `####` (card, account, and
+    phone numbers);
+  - leaves out descriptions that match the user's own exclude patterns in
+    `kv.json`;
+  - prints a first line saying how many descriptions are shared and how many
+    were left out.
+- **Consent is per run.** The skill tells the agent to ask the user before it
+  runs `kv review --for-ai`, every time. Users can also run it themselves and
+  paste the output. kv itself never sends anything anywhere. `kv review apply <file>` takes
   `description → category` answers. Answers are stored with
   `category_by = ai`, and can become rules only after the user accepts them.
 - Later: a user setting may add `amount` to the allowlist, by the user's own
   choice. Not in v1, but the allowlist is the single place to change.
 - Skills in `skills/` (SKILL.md) let any AI agent run the monthly close by
   calling `kv` commands. A skill never reads CSV files or the database directly.
+- **Agent output mode.** Skills run every command with `KV_OUTPUT=agent`. In
+  this mode, every command prints only counts, statuses, period labels, file
+  names, and pass/fail. It never prints amounts, dates, descriptions, memos, or
+  account names. `kv review --for-ai` is the only command that prints
+  descriptions, under the rules above. Commands that only make sense for a
+  person (`kv review` without `--for-ai`, `kv held list`) refuse to run in
+  agent mode.
+- The docs tell users to also block their agent from reading `KV_DATA_DIR` and
+  the inbox folder in the agent's own permission settings, because an agent
+  with file access could read the files directly.
 
 ## 9. Configuration **[Builder]**
 
@@ -393,7 +448,7 @@ Two places, with one clear owner each:
 | Where | What | Changed by |
 |---|---|---|
 | `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, migration cutover, AI allowlist | The user edits the file. The app **never writes it**. |
-| Database | Everything that happens during use: hand-set categories, rules, budgets, balances, FX rates, "no debt" marks, accepted AI answers, `--keep` decisions | `kv` commands |
+| Database | Everything that happens during use: hand-set categories, rules, budgets, balances, FX rates, "no debt" marks, accepted AI answers, held-row decisions | `kv` commands |
 
 - JSON needs no new library. `kv config check` validates the file; the app
   refuses to start with an invalid config. Changes are applied on the next run.
@@ -427,7 +482,8 @@ Access **[Builder]**:
 ## 11. CLI (sketch)
 
 ```
-kv import [--plugin <id>] <file>... [--dry-run] [--keep <line>...]
+kv import [--plugin <id>] <file>... [--dry-run]
+kv held list | keep <batch>:<line>... | drop <batch>:<line>...
 kv review                     # uncategorized rows
 kv review --for-ai            # descriptions only (section 8)
 kv review apply <file>         # AI answers (stored as ai, then accepted by the user)
@@ -436,7 +492,7 @@ kv categorize <row> <category> [--rule]   # hand-set a category
 kv rule add|list|rm ...
 kv budget set <category|total> <from-period> <yen>
 kv balance set <account> <date> <amount>
-kv balance no-debt <date>
+kv balance no-debt <period>
 kv fx set <currency> <date> <rate>
 kv export
 kv close <YYYY-MM>            # monthly close checklist
@@ -458,13 +514,13 @@ kv serve [--addr 127.0.0.1:8080]
 
 | Test | Data |
 |---|---|
-| Period function | table above + every weekend and holiday case from 2014 to the last calendar year, for each shift mode |
+| Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
-| Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `--keep`) |
+| Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | known liabilities, unknown liabilities (empty, not assets) |
-| AI export | output contains descriptions only |
+| AI export | output contains descriptions only; transfers left out; 4+ digit runs masked; exclude patterns applied. Agent mode: no command prints an amount, date, or description (checked against dummy data) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
 ## 14. Approaches considered
