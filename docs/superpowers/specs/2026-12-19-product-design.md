@@ -362,8 +362,11 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 - **The cutover period must be complete.** The ME file of the cutover period
   must have been exported after that period ended; otherwise its last days are
   in neither source. The ME files do not say when they were exported, so:
-  - the user must confirm it: `migration.cutover_export_complete: true` in
-    `kv.json`. Without it, `kv import` refuses to apply a cutover;
+  - the user must confirm it with `kv migrate confirm` (person only). This
+    stores, in the database, the cutover label and the SHA-256 of the ME file
+    for that period. If the cutover label in `kv.json` or that file changes,
+    the confirmation no longer counts and the import asks again. Without a
+    valid confirmation, `kv import` refuses to apply a cutover;
   - as a safety net, if the cutover file's modification time is before
     `cutover_date`, the import stops (the file was certainly exported too
     early). A later time is not proof, because copying a file changes it.
@@ -372,9 +375,15 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   start) is after `cutover_date`, so the user can download an earlier file. It is applied
   **at import time**, with the same date for both sides:
   - `mf_me` rows with `source_period` after the cutover label are skipped.
-  - For any other plugin, rows of an account that also has ME history and that
-    are dated before `cutover_date` are skipped.
-  - Accounts with no ME history are not limited.
+  - For any other plugin, rows of an **ME account** that are dated before
+    `cutover_date` are skipped.
+  - An **ME account** is an account that an `mf_me` account ref points to in
+    `kv.json`. This comes from the config, not from what is already in the
+    database, so the result does not depend on import order (for example,
+    when ME files and card files are in the inbox together).
+  - If `kv.json` has `mf_me` account refs but no cutover yet, rows of other
+    plugins for ME accounts are not imported; the report says the cutover is
+    missing. Accounts that are not ME accounts are not limited.
   - Every skipped row is counted in the import report, never silent.
   When the cutover is decided is the user's choice; the app does not assume one.
 - **Verify.** `kv verify mf_me <folder>` compares the database with the export
@@ -539,6 +548,7 @@ kv balance no-debt <period>
 kv fx set <currency> <date> <rate>
 kv export
 kv close <YYYY-MM>            # monthly close checklist
+kv migrate confirm            # person only: the cutover ME period was fully exported
 kv verify mf_me <folder>      # compare DB with the ME export
 kv config check
 kv serve [--addr 127.0.0.1:8080]
@@ -560,7 +570,7 @@ kv serve [--addr 127.0.0.1:8080]
 | Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
-| Migration | cutover without `cutover_export_complete` refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
+| Migration | cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; other plugins' rows for ME accounts refused while no cutover is set; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero) |
