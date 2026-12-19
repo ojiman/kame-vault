@@ -366,7 +366,14 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     stores, in the database, the cutover label, the ME period rule, the
     computed `cutover_date`, and the SHA-256 of the ME file for that period.
     If any of these changes (for example the ME period rule in `kv.json`), the
-    confirmation no longer counts and the import asks again. Without a
+    confirmation no longer counts and the import asks again.
+  - **The cutover is locked after first use.** Once any import that applied
+    the cutover has been committed, kv refuses to start with a different
+    cutover label, ME period rule, or `cutover_date`, and `kv migrate confirm`
+    refuses to confirm a new one. Rows already imported were filtered with the
+    old date, and there is no cross-source matching, so a change could count
+    transactions twice. In v1 the only way to change it is to start again
+    from an empty database. Without a
     valid confirmation, `kv import` refuses to apply a cutover;
   - as a safety net, if the cutover file's modification time is before
     `cutover_date`, the import stops (the file was certainly exported too
@@ -573,7 +580,7 @@ kv serve [--addr 127.0.0.1:8080]
 | Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
-| Migration | cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
+| Migration | cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero) |
