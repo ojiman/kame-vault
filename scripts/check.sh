@@ -5,10 +5,10 @@
 #   scripts/check.sh --data-only   only the "no real data" checks on the files
 #                                  in the index: fast, runs no project code
 #                                  (Stop hook)
-#   scripts/check.sh --pushed R    the "no real data" checks on every file
-#                                  added or changed in the commits being pushed
-#                                  to remote R. Reads git's pre-push input on
-#                                  stdin (pre-push hook)
+#   scripts/check.sh --pushed R    the "no real data" checks on every file in
+#                                  every commit being pushed to remote R,
+#                                  merge commits included. Reads git's
+#                                  pre-push input on stdin (pre-push hook)
 #
 # Lists every failure, then exits non-zero if there was any. If the list of
 # files cannot be made, that is a failure too: no list, no pass.
@@ -84,20 +84,21 @@ if [ "$mode" = pushed ]; then
         || fail "cannot list the commits to push for $local_ref"
     fi
   done
+  # Check the whole tree of every commit being pushed, not only its diff:
+  # a diff misses files that first appear in a merge commit.
+  sort -u "$tmp/commits" -o "$tmp/commits"
   while read -r commit; do
     [ -n "$commit" ] || continue
-    # Raw records: ":<old mode> <new mode> <old sha> <new sha> <status>" NUL "<path>" NUL
-    if ! git diff-tree -r -z --root --no-commit-id --no-renames --diff-filter=AMT \
-         "$commit" > "$tmp/tree"; then
+    # Records: "<mode> <type> <sha> <size>" TAB "<path>" NUL
+    if ! git ls-tree -r -z -l "$commit" > "$tmp/tree"; then
       fail "cannot list the files of commit $commit"
       continue
     fi
-    while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
-      new_sha=$(printf '%s' "$meta" | cut -d' ' -f4)
-      new_mode=$(printf '%s' "$meta" | cut -d' ' -f2)
-      size=""
-      [ "$new_mode" = 160000 ] || size=$(git cat-file -s "$new_sha" 2>/dev/null) \
-        || fail "cannot read the size of $path in commit $commit"
+    while IFS= read -r -d '' rec; do
+      meta=${rec%%$'\t'*}
+      path=${rec#*$'\t'}
+      size=$(printf '%s' "$meta" | awk '{print $4}')
+      [ "$size" = "-" ] && size=""                  # submodule entry
       check_file "$path" "$size"
     done < "$tmp/tree"
   done < "$tmp/commits"
@@ -125,8 +126,10 @@ fi
 
 # --- Result -------------------------------------------------------------------
 if [ ${#failures[@]} -gt 0 ]; then
-  echo "check.sh: ${#failures[@]} failure(s):" >&2
-  for f in "${failures[@]}"; do echo "  - $f" >&2; done
+  # The same file can fail in several pushed commits: report it once.
+  printf '%s\n' "${failures[@]}" | sort -u > "$tmp/failures"
+  echo "check.sh: $(wc -l < "$tmp/failures" | tr -d ' ') failure(s):" >&2
+  sed 's/^/  - /' "$tmp/failures" >&2
   exit 1
 fi
 case "$mode" in
