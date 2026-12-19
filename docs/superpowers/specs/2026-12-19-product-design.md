@@ -239,7 +239,7 @@ The earlier data model stays, with these changes.
 
 | Table | Notes |
 |---|---|
-| `accounts` | name, institution, kind (`bank`, `card`, `securities`, `pension`, `crypto`, `points`, `emoney`, `cash`, `real_estate`, `loan`), currency, `tax_wrapper` (`nisa_growth`, `nisa_tsumitate`, `tokutei`, `ippan`, `dc`, NULL), `is_liability` |
+| `accounts` | name, institution, `opened_at`, `closed_at`, kind (`bank`, `card`, `securities`, `pension`, `crypto`, `points`, `emoney`, `cash`, `real_estate`, `loan`), currency, `tax_wrapper` (`nisa_growth`, `nisa_tsumitate`, `tokutei`, `ippan`, `dc`, NULL), `is_liability` |
 | `account_refs` | `(plugin_id, ref) → account_id` (mirrors the config) |
 | `transactions` | see 6.3 |
 | `categories` | two levels (major, minor), `cost_type` (`fixed`, `variable`, `income`, `none`) |
@@ -250,6 +250,7 @@ The earlier data model stays, with these changes.
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Entered by hand or read from a bank CSV. |
 | `import_batches` | plugin ID, file name, `file_sha256` UNIQUE, raw path, counts, status |
+| `share_runs`, `share_items` | approved share runs (8): run ID, created, state; item ID → original description |
 | `held_rows` | rows held back as possible duplicates (6.4): batch, line, parsed values, state (`held`, `kept`, `dropped`) |
 
 ### 6.3 `transactions`
@@ -317,12 +318,14 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 
 - Net worth on a date = assets − liabilities, **only if the liabilities for
   that date are known**. They are known when:
-  - there is at least one liability account, and every liability account that
-    was open on that date has a balance snapshot on or before that date
-    (within the same period); or
+  - at least one liability account was **open on that date** (opened on or
+    before it, and not closed before it), and every such account has a
+    balance snapshot on or before that date (within the same period); or
   - the user marked that period as having no debt (`kv balance no-debt`).
-  With no liability accounts and no mark, liabilities are **unknown**, not
-  zero.
+  With no liability account open on that date and no mark, liabilities are
+  **unknown**, not zero. Accounts therefore need `opened_at` (and the existing
+  `closed_at`); when `opened_at` is not set, the account counts as open only
+  from its first balance snapshot.
 - When liabilities are unknown (for example, migrated history without debt
   data), the asset history view shows total assets for that date and leaves
   net worth empty. It never shows assets as net worth.
@@ -344,9 +347,16 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   name; it is stored in `source_period` and never recalculated. The app's
   `period` is still calculated for every row, so views use one rule. Users who
   want old and new periods to line up set the app's period to match ME's.
+- **ME period settings.** The user writes ME's own period rule in `kv.json`
+  (`migration.me_period.start_day` and `shift`, same meaning as section 7).
+  The import checks that every ME row's date falls inside the range this rule
+  gives for its `source_period`, and stops with a count of mismatching rows if
+  not. Dates are never guessed from the transactions themselves.
 - **Cutover.** The user sets one `migration.cutover` **ME period label** (for
-  example `2026-11`). The app turns it into a date: the day after the last date
-  of that ME period, taken from the ME files (`cutover_date`). It is applied
+  example `2026-11`). The app turns it into a date with the ME period rule:
+  `cutover_date` = the start of the next ME period (for example the start of
+  ME `2026-12`). Months with no rows are no problem, because no transaction
+  dates are used. It is applied
   **at import time**, with the same date for both sides:
   - `mf_me` rows with `source_period` after the cutover label are skipped.
   - For any other plugin, rows of an account that also has ME history and that
@@ -411,32 +421,46 @@ period function reads it from there. Holidays are not computed by rule.
 - What may be shown to an AI is fixed in code as a field allowlist.
   The default and only v1 allowlist is **`description`**. No amounts, dates,
   accounts, or memos.
-- `kv review --for-ai` prints the unique descriptions of uncategorized rows
-  (deduplicated, no other fields) as JSON. Before printing, it:
-  - leaves out rows marked as transfers (bank transfer descriptions often
-    contain people's names);
-  - replaces every run of 4 or more digits with `####` (card, account, and
-    phone numbers);
-  - leaves out descriptions that match the user's own exclude patterns in
-    `kv.json`;
-  - prints a first line saying how many descriptions are shared and how many
-    were left out.
-- **Consent is per run.** The skill tells the agent to ask the user before it
-  runs `kv review --for-ai`, every time. Users can also run it themselves and
-  paste the output. kv itself never sends anything anywhere. `kv review apply <file>` takes
-  `description → category` answers. Answers are stored with
-  `category_by = ai`, and can become rules only after the user accepts them.
+- Sharing is a three-step flow. **The user sees and approves the exact text
+  before an agent can read it.** **[Decided]** (consent per run) + **[Builder]**
+  (the flow)
+  1. `kv share prepare` (person only, refused in agent mode) collects the
+     unique descriptions of uncategorized rows and shows them in the terminal,
+     already filtered:
+     - rows marked as transfers are left out (bank transfer descriptions often
+       contain people's names);
+     - every run of 4 or more digits is replaced with `####` (card, account,
+       and phone numbers);
+     - descriptions matching the user's exclude patterns in `kv.json` are left
+       out.
+     The user removes anything else they do not want to share (for example a
+     person's name without digits) and approves. kv stores this as a **share
+     run** with an ID. Each approved item gets a short ID that is valid only in
+     that run, and kv keeps the mapping from item ID to the original
+     description locally.
+  2. `kv share show <run>` prints only the approved items as JSON
+     (`[{"id": "a1", "text": "店舗 ####"}, ...]`). This is the only command
+     that prints description text in agent mode. Runs older than 24 hours, or
+     already answered, are refused.
+  3. `kv share answer <run> <file>` takes answers as `item ID → category`.
+     kv maps each ID back to its original description locally, so two
+     descriptions that look the same after masking still get their own
+     answers. Answers are stored with `category_by = ai` and become rules only
+     after the user accepts them (`kv review accept`).
+- kv itself never sends anything anywhere. Users without an agent can run
+  `kv share show` and paste the output into any AI by hand.
 - Later: a user setting may add `amount` to the allowlist, by the user's own
   choice. Not in v1, but the allowlist is the single place to change.
 - Skills in `skills/` (SKILL.md) let any AI agent run the monthly close by
   calling `kv` commands. A skill never reads CSV files or the database directly.
 - **Agent output mode.** Skills run every command with `KV_OUTPUT=agent`. In
-  this mode, every command prints only counts, statuses, period labels, file
-  names, and pass/fail. It never prints amounts, dates, descriptions, memos, or
-  account names. `kv review --for-ai` is the only command that prints
-  descriptions, under the rules above. Commands that only make sense for a
-  person (`kv review` without `--for-ai`, `kv held list`) refuse to run in
-  agent mode.
+  this mode, every command, including its error messages, prints only counts,
+  statuses, period labels, import batch IDs, share run IDs, and pass/fail.
+  It never prints amounts, dates, descriptions, memos, account names, **file
+  names, or paths** (file names can contain account names or dates; batch IDs
+  are used instead). `kv share show` is the only exception, under the rules
+  above. Commands that only make sense for a person (`kv review`,
+  `kv share prepare`, `kv held list`) refuse to run in agent mode.
 - The docs tell users to also block their agent from reading `KV_DATA_DIR` and
   the inbox folder in the agent's own permission settings, because an agent
   with file access could read the files directly.
@@ -447,7 +471,7 @@ Two places, with one clear owner each:
 
 | Where | What | Changed by |
 |---|---|---|
-| `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, migration cutover, AI allowlist | The user edits the file. The app **never writes it**. |
+| `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, migration cutover and ME period rule, AI allowlist and share exclude patterns | The user edits the file. The app **never writes it**. |
 | Database | Everything that happens during use: hand-set categories, rules, budgets, balances, FX rates, "no debt" marks, accepted AI answers, held-row decisions | `kv` commands |
 
 - JSON needs no new library. `kv config check` validates the file; the app
@@ -485,8 +509,9 @@ Access **[Builder]**:
 kv import [--plugin <id>] <file>... [--dry-run]
 kv held list | keep <batch>:<line>... | drop <batch>:<line>...
 kv review                     # uncategorized rows
-kv review --for-ai            # descriptions only (section 8)
-kv review apply <file>         # AI answers (stored as ai, then accepted by the user)
+kv share prepare               # person only: preview, edit, approve (section 8)
+kv share show <run>            # approved items only, as JSON
+kv share answer <run> <file>   # item ID → category answers, stored as ai
 kv review accept               # accept AI answers, optionally as rules
 kv categorize <row> <category> [--rule]   # hand-set a category
 kv rule add|list|rm ...
@@ -520,7 +545,7 @@ kv serve [--addr 127.0.0.1:8080]
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | known liabilities, unknown liabilities (empty, not assets) |
-| AI export | output contains descriptions only; transfers left out; 4+ digit runs masked; exclude patterns applied. Agent mode: no command prints an amount, date, or description (checked against dummy data) |
+| AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
 ## 14. Approaches considered
