@@ -13,11 +13,20 @@ for what is merged. The agent that wrote a change never approves it.
 | High risk: touches a path in `.github/CODEOWNERS`, or changes what data an AI may see, or how money or duplicates are handled | approves | reads the PR description **and the diff of those parts** |
 | Everything else | approves | reads the PR description |
 
-The changed files decide the risk, not the author. If in doubt, it is high.
+The changed files decide the risk, not the author. If in doubt, it is high. A
+path counts if it is listed in `CODEOWNERS` on `main` or in the PR, so removing
+a path from the list is itself high risk.
 
-A PR can be merged when CI is green and a comment on it says `Approve: Yes`
-with the full SHA of the **latest** commit. Any new commit needs a new
-approval. The owner merges.
+The owner merges, when all of these are true:
+
+- CI is green.
+- A reviewer that did not write the change approved the **latest** commit, in a
+  PR comment with `Approve: Yes` and the full SHA. Any new commit needs a new
+  approval.
+- The approval is real. All agents post with the owner's GitHub account, so the
+  comment alone does not show who wrote it: the owner checks that the review
+  chat says the same.
+- For high risk: the owner has read the diff of those parts.
 
 ## The worst failures
 
@@ -49,14 +58,16 @@ The design is `docs/superpowers/specs/2026-12-19-product-design.md`.
 
 ## Rounds
 
-- Findings go to the author in the review chat, not to GitHub. Only the
-  approval is posted there: SHA, what was checked, and findings left open by
-  the owner's decision. The repository is public: no personal data, no local
-  paths.
+- Reviews happen in the review chat. The reviewer posts only the approval to
+  GitHub: SHA, result, and what was checked.
+- The author keeps the record in the PR description: one line per finding, with
+  the fix or the reason it stays. No copy of the discussion.
+- Both are public: no personal data, no local paths.
 - The author fixes every case of a finding, not only the one reported, and
   says how they searched for the others.
 - A re-review checks only the fixes and anything new in the diff. Do not
   re-review the whole change.
-- If P1 findings are still open after **three** rounds, stop. The owner decides
-  how to go on: another approach, a smaller change, or an accepted risk. The
-  result still needs an approval on the latest commit.
+- The first review is round 1, and each re-review is one more. If P1 findings
+  are open after round **3**, stop. The owner decides how to go on: another
+  approach, a smaller change, or an accepted risk. A further review needs the
+  owner's word, and the result still needs an approval on the latest commit.
