@@ -1,0 +1,148 @@
+{
+  "Transactions": null,
+  "Assets": [
+    {
+      "Line": 2,
+      "Date": {
+        "Year": 2099,
+        "Month": 3,
+        "Day": 31
+      },
+      "Class": "deposit_cash",
+      "AmountJPY": 1000
+    },
+    {
+      "Line": 2,
+      "Date": {
+        "Year": 2099,
+        "Month": 3,
+        "Day": 31
+      },
+      "Class": "stock",
+      "AmountJPY": 500
+    },
+    {
+      "Line": 2,
+      "Date": {
+        "Year": 2099,
+        "Month": 3,
+        "Day": 31
+      },
+      "Class": "fund",
+      "AmountJPY": 400
+    },
+    {
+      "Line": 2,
+      "Date": {
+        "Year": 2099,
+        "Month": 3,
+        "Day": 31
+      },
+      "Class": "crypto",
+      "AmountJPY": 300
+    },
+    {
+      "Line": 2,
+      "Date": {
+        "Year": 2099,
+        "Month": 3,
+        "Day": 31
+      },
+      "Class": "real_estate",
+      "AmountJPY": 0
+    },
+    {
+      "Line": 2,
+      "Date": {
+        "Year": 2099,
+        "Month": 3,
+        "Day": 31
+      },
+      "Class": "pension",
+      "AmountJPY": 500
+    },
+    {
+      "Line": 2,
+      "Date": {
+        "Year": 2099,
+        "Month": 3,
+        "Day": 31
+      },
+      "Class": "points",
+      "AmountJPY": 100
+    },
+    {
+      "Line": 3,
+      "Date": {
+        "Year": 2099,
+        "Month": 2,
+        "Day": 28
+      },
+      "Class": "deposit_cash",
+      "AmountJPY": 1500
+    },
+    {
+      "Line": 3,
+      "Date": {
+        "Year": 2099,
+        "Month": 2,
+        "Day": 28
+      },
+      "Class": "stock",
+      "AmountJPY": 0
+    },
+    {
+      "Line": 3,
+      "Date": {
+        "Year": 2099,
+        "Month": 2,
+        "Day": 28
+      },
+      "Class": "fund",
+      "AmountJPY": 0
+    },
+    {
+      "Line": 3,
+      "Date": {
+        "Year": 2099,
+        "Month": 2,
+        "Day": 28
+      },
+      "Class": "crypto",
+      "AmountJPY": 0
+    },
+    {
+      "Line": 3,
+      "Date": {
+        "Year": 2099,
+        "Month": 2,
+        "Day": 28
+      },
+      "Class": "real_estate",
+      "AmountJPY": 0
+    },
+    {
+      "Line": 3,
+      "Date": {
+        "Year": 2099,
+        "Month": 2,
+        "Day": 28
+      },
+      "Class": "pension",
+      "AmountJPY": 0
+    },
+    {
+      "Line": 3,
+      "Date": {
+        "Year": 2099,
+        "Month": 2,
+        "Day": 28
+      },
+      "Class": "points",
+      "AmountJPY": -300
+    }
+  ],
+  "SourcePeriod": null,
+  "Coverage": null,
+  "Warnings": null
+}

@@ -30,7 +30,8 @@
       "Edit(/.claude/settings.json)",
       "Edit(/.claude/hooks/**)",
       "Edit(/.githooks/**)",
-      "Edit(/scripts/check.sh)"
+      "Edit(/scripts/check.sh)",
+      "Edit(/tests/acceptance/m1/**)"
     ]
   },
   "sandbox": {

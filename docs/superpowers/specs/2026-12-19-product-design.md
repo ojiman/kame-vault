@@ -185,7 +185,12 @@ A test in the repository fails when a package under `plugins/`:
 
 - directly imports anything outside an allowlist: `pluginkit`, and standard
   packages for text and numbers (`bytes`, `strings`, `strconv`, `unicode/...`,
-  `errors`, `fmt`, `io`, `regexp`, `sort`, `slices`, `maps`, `math`, `time`);
+  `errors`, `fmt`, `io`, `regexp`, `sort`, `slices`, `maps`, `math`,
+  `encoding/csv`). Not `time`: it reads the computer's time zone, so plugins
+  parse dates with `pluginkit`;
+- uses the parts of those packages that reach outside the given file:
+  `fmt.Print*`, `fmt.Scan*`, the builtin `print` and `println`; or uses a dot
+  import, which would hide them;
 - uses `unsafe`, cgo, `//go:linkname`, or `//go:embed` outside `testdata`;
 - has no `testdata/` with at least one dummy CSV and its golden output;
 - is not listed in `plugins/registry.go`.
