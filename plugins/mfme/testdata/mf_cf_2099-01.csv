@@ -1,0 +1,6 @@
+"計算対象","日付","内容","金額（円）","保有金融機関","大項目","中項目","メモ","振替","ID"
+"1","2099/01/20","EXAMPLE STORE","-1234","Example Card","食費","食料品","","0","AbCdEfGhIjKlMnOpQrStUv"
+"0","2099/01/15","カード引き落とし","-50000","Example Bank","現金・カード","カード引き落とし","","1","aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-xyz"
+"1","2099/01/10","店, ""引用"" と
+改行","0","Example Card","未分類","未分類","メモ","0","ZyXwVuTsRqPoNmLkJiHgFe"
+"1","2099/01/05","","3000","Example Bank","収入","給与","","0","QqQqQqQqQqQqQqQqQqQqQq"

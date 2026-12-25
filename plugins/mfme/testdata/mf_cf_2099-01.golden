@@ -1,0 +1,95 @@
+{
+  "Transactions": [
+    {
+      "Line": 2,
+      "AccountRef": "Example Card",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 20
+      },
+      "Amount": {
+        "Minor": -1234,
+        "Currency": "JPY"
+      },
+      "Description": "EXAMPLE STORE",
+      "Memo": "",
+      "ExternalID": "AbCdEfGhIjKlMnOpQrStUv",
+      "Hints": {
+        "Category": "食費/食料品",
+        "IsTransfer": false,
+        "IncludeInTotals": true
+      }
+    },
+    {
+      "Line": 3,
+      "AccountRef": "Example Bank",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 15
+      },
+      "Amount": {
+        "Minor": -50000,
+        "Currency": "JPY"
+      },
+      "Description": "カード引き落とし",
+      "Memo": "",
+      "ExternalID": "aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-aB3_-xyz",
+      "Hints": {
+        "Category": "現金・カード/カード引き落とし",
+        "IsTransfer": true,
+        "IncludeInTotals": false
+      }
+    },
+    {
+      "Line": 4,
+      "AccountRef": "Example Card",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 10
+      },
+      "Amount": {
+        "Minor": 0,
+        "Currency": "JPY"
+      },
+      "Description": "店, \"引用\" と\n改行",
+      "Memo": "メモ",
+      "ExternalID": "ZyXwVuTsRqPoNmLkJiHgFe",
+      "Hints": {
+        "Category": "未分類/未分類",
+        "IsTransfer": false,
+        "IncludeInTotals": true
+      }
+    },
+    {
+      "Line": 6,
+      "AccountRef": "Example Bank",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 5
+      },
+      "Amount": {
+        "Minor": 3000,
+        "Currency": "JPY"
+      },
+      "Description": "",
+      "Memo": "",
+      "ExternalID": "QqQqQqQqQqQqQqQqQqQqQq",
+      "Hints": {
+        "Category": "収入/給与",
+        "IsTransfer": false,
+        "IncludeInTotals": true
+      }
+    }
+  ],
+  "Assets": null,
+  "SourcePeriod": {
+    "Year": 2099,
+    "Month": 1
+  },
+  "Coverage": null,
+  "Warnings": null
+}
