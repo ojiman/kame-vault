@@ -1,6 +1,32 @@
 # Review guide
 
-For anyone reviewing a pull request here: people and AI agents.
+For anyone reviewing a pull request here: people and AI agents. Use the version
+of this file on `main`, so that a PR cannot change the rules it is judged by.
+
+## Who reviews what
+
+AI reviews the code. The owner decides direction and risk, and is responsible
+for what is merged. The agent that wrote a change never approves it.
+
+| Change | AI reviewer | Owner |
+|---|---|---|
+| High risk: touches a path in `.github/CODEOWNERS`, or changes what data an AI may see, or how money or duplicates are handled | approves | reads the PR description **and the diff of those parts** |
+| Everything else | approves | reads the PR description |
+
+The changed files decide the risk, not the author. If in doubt, it is high. A
+path counts if it is listed in `CODEOWNERS` on `main` or in the PR, so removing
+a path from the list is itself high risk.
+
+The owner merges, when all of these are true:
+
+- CI is green.
+- A reviewer that did not write the change approved the **latest** commit, in a
+  PR comment with `Approve: Yes` and the full SHA. Any new commit needs a new
+  approval.
+- The approval is real. All agents post with the owner's GitHub account, so the
+  comment alone does not show who wrote it: the owner checks that the review
+  chat says the same.
+- For high risk: the owner has read the diff of those parts.
 
 ## The worst failures
 
@@ -25,12 +51,23 @@ The design is `docs/superpowers/specs/2026-12-19-product-design.md`.
 - For new or changed files in `testdata/`: check that the values are
   obviously made up (for example dates in 2099, names like `EXAMPLE STORE`).
   A small real file looks the same to `scripts/check.sh` as a dummy one.
+- **Report the kind of problem, not one line.** If the same mistake can be
+  reached another way, say so and list the places you found.
 - **At most 3 nits** per review. Leave the rest out.
 - Do not ask for features the design does not ask for.
 
 ## Rounds
 
+- Reviews happen in the review chat. The reviewer posts only the approval to
+  GitHub: SHA, result, and what was checked.
+- The author keeps the record in the PR description: one line per finding, with
+  the fix or the reason it stays. No copy of the discussion.
+- Both are public: no personal data, no local paths.
+- The author fixes every case of a finding, not only the one reported, and
+  says how they searched for the others.
 - A re-review checks only the fixes and anything new in the diff. Do not
   re-review the whole change.
-- If P1 findings are still open after **two** rounds, stop and hand the
-  decision to the owner, with the open findings listed.
+- The first review is round 1, and each re-review is one more. If P1 findings
+  are open after round **3**, stop. The owner decides how to go on: another
+  approach, a smaller change, or an accepted risk. A further review needs the
+  owner's word, and the result still needs an approval on the latest commit.

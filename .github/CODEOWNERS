@@ -1,5 +1,6 @@
-# Changes to these paths need the owner's review.
-# They define the rules, checks, and dependencies that keep this project safe.
+# High-risk paths: the owner reads the diff of these (see REVIEW.md).
+# They define the rules, checks, dependencies, and money handling that keep this
+# project safe. A PR that adds a new part of that kind adds its path here.
 /.github/           @ojiman
 /.claude/           @ojiman
 /AGENTS.md          @ojiman
@@ -10,3 +11,9 @@
 /tests/acceptance/  @ojiman
 /go.mod             @ojiman
 /go.sum             @ojiman
+/docs/superpowers/specs/ @ojiman
+/internal/pluginsafety/ @ojiman
+/internal/money/    @ojiman
+/pluginkit/         @ojiman
+/plugins/registry.go @ojiman
+/.gitignore         @ojiman
