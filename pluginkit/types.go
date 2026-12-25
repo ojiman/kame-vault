@@ -4,6 +4,7 @@
 package pluginkit
 
 import (
+	"fmt"
 	"io"
 	"time"
 )
@@ -16,16 +17,20 @@ type Date struct {
 }
 
 // AddDays returns the date n days later (n may be negative).
-func (d Date) AddDays(n int) Date { return Date{} }
+func (d Date) AddDays(n int) Date { return dateOf(d.time().AddDate(0, 0, n)) }
 
 // Weekday returns the day of the week.
-func (d Date) Weekday() time.Weekday { return 0 }
+func (d Date) Weekday() time.Weekday { return d.time().Weekday() }
 
 // Before reports whether d is earlier than e.
-func (d Date) Before(e Date) bool { return false }
+func (d Date) Before(e Date) bool { return d.time().Before(e.time()) }
 
 // String formats the date as "2006-01-02".
-func (d Date) String() string { return "" }
+func (d Date) String() string { return fmt.Sprintf("%04d-%02d-%02d", d.Year, d.Month, d.Day) }
+
+func (d Date) time() time.Time { return time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC) }
+
+func dateOf(t time.Time) Date { return Date{t.Year(), t.Month(), t.Day()} }
 
 // Period is a closing-period label such as 2026-12.
 type Period struct {
@@ -34,16 +39,27 @@ type Period struct {
 }
 
 // ParsePeriod parses "YYYY-MM".
-func ParsePeriod(s string) (Period, error) { return Period{}, errNotImplemented }
+func ParsePeriod(s string) (Period, error) {
+	t, err := time.Parse("2006-01", s)
+	if err != nil {
+		return Period{}, fmt.Errorf("not a period label in the form YYYY-MM")
+	}
+	return Period{t.Year(), t.Month()}, nil
+}
 
 // String formats the label as "YYYY-MM".
-func (p Period) String() string { return "" }
+func (p Period) String() string { return fmt.Sprintf("%04d-%02d", p.Year, p.Month) }
 
 // Next returns the following label.
-func (p Period) Next() Period { return Period{} }
+func (p Period) Next() Period { return p.add(1) }
 
 // Prev returns the preceding label.
-func (p Period) Prev() Period { return Period{} }
+func (p Period) Prev() Period { return p.add(-1) }
+
+func (p Period) add(months int) Period {
+	t := time.Date(p.Year, p.Month+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
+	return Period{t.Year(), t.Month()}
+}
 
 // Money is an amount in the currency's minor unit (yen for JPY, cents for USD).
 type Money struct {
