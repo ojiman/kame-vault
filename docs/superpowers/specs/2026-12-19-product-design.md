@@ -185,7 +185,8 @@ A test in the repository fails when a package under `plugins/`:
 
 - directly imports anything outside an allowlist: `pluginkit`, and standard
   packages for text and numbers (`bytes`, `strings`, `strconv`, `unicode/...`,
-  `errors`, `fmt`, `io`, `regexp`, `sort`, `slices`, `maps`, `math`, `time`);
+  `errors`, `fmt`, `io`, `regexp`, `sort`, `slices`, `maps`, `math`, `time`,
+  `encoding/csv`);
 - uses `unsafe`, cgo, `//go:linkname`, or `//go:embed` outside `testdata`;
 - has no `testdata/` with at least one dummy CSV and its golden output;
 - is not listed in `plugins/registry.go`.

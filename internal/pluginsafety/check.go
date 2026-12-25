@@ -1,7 +1,18 @@
 // Package pluginsafety checks that plugins keep to the plugin rules (design §5.3).
 package pluginsafety
 
-import "errors"
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
 
 // Violation is one broken rule.
 type Violation struct {
@@ -13,5 +24,122 @@ type Violation struct {
 // Check inspects every plugin folder under pluginsDir. registered holds the
 // IDs of the plugins listed in the registry.
 func Check(pluginsDir string, registered []string) ([]Violation, error) {
-	return nil, errors.New("not implemented")
+	entries, err := os.ReadDir(pluginsDir)
+	if err != nil {
+		return nil, err
+	}
+	var all []Violation
+	for _, e := range entries {
+		if !e.IsDir() {
+			if e.Name() != "registry.go" {
+				all = append(all, Violation{File: e.Name(), Reason: "only registry.go may be directly under the plugins folder"})
+			}
+			continue
+		}
+		vs, err := checkPlugin(pluginsDir, e.Name(), registered)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, vs...)
+	}
+	return all, nil
+}
+
+func checkPlugin(pluginsDir, name string, registered []string) ([]Violation, error) {
+	var vs []Violation
+	report := func(file, format string, args ...any) {
+		vs = append(vs, Violation{name, file, fmt.Sprintf(format, args...)})
+	}
+	root := filepath.Join(pluginsDir, name)
+	id := ""
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path == filepath.Join(root, "testdata") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(pluginsDir, path)
+		if err != nil {
+			return err
+		}
+		switch {
+		case strings.HasSuffix(path, "_test.go"), filepath.Ext(path) == ".md":
+			return nil
+		case filepath.Ext(path) != ".go":
+			report(rel, "only .go and .md files are allowed outside testdata/")
+			return nil
+		}
+		// Parsed whatever its build tags say, so a tag cannot hide a file.
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
+		if err != nil {
+			report(rel, "does not parse: %v", err)
+			return nil
+		}
+		for _, imp := range f.Imports {
+			if p, err := strconv.Unquote(imp.Path.Value); err != nil || !allowedImports[p] {
+				report(rel, "imports %s, which is not on the allowlist", imp.Path.Value)
+			}
+		}
+		for _, group := range f.Comments {
+			for _, c := range group.List {
+				for _, directive := range []string{"//go:linkname", "//go:embed"} {
+					if strings.HasPrefix(c.Text, directive) {
+						report(rel, "uses %s", directive)
+					}
+				}
+			}
+		}
+		if found := pluginID(f); found != "" && filepath.Dir(path) == root {
+			id = found
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	for _, ext := range []string{"csv", "golden"} {
+		found, err := filepath.Glob(filepath.Join(root, "testdata", "*."+ext))
+		if err != nil {
+			return nil, err
+		}
+		if len(found) == 0 {
+			report("", "testdata/ needs at least one .%s file", ext)
+		}
+	}
+	switch {
+	case id == "":
+		report("", "no ID found: Info() must return pluginkit.Info{ID: \"...\"} with a literal ID")
+	case !slices.Contains(registered, id):
+		report("", "plugin %q is not registered in plugins/registry.go", id)
+	}
+	return vs, nil
+}
+
+// pluginID returns the literal ID in the value returned by an Info method.
+func pluginID(f *ast.File) string {
+	id := ""
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv == nil || fn.Name.Name != "Info" {
+			continue
+		}
+		ast.Inspect(fn, func(n ast.Node) bool {
+			kv, ok := n.(*ast.KeyValueExpr)
+			if !ok {
+				return true
+			}
+			key, isIdent := kv.Key.(*ast.Ident)
+			lit, isLit := kv.Value.(*ast.BasicLit)
+			if isIdent && isLit && key.Name == "ID" && lit.Kind == token.STRING {
+				id, _ = strconv.Unquote(lit.Value)
+			}
+			return true
+		})
+	}
+	return id
 }
