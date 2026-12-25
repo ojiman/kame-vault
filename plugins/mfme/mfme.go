@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -150,6 +151,9 @@ func assetTotals(row row) ([]pluginkit.AssetClassTotal, error) {
 		if err != nil {
 			return nil, err
 		}
+		if (yen > 0 && sum > math.MaxInt64-yen) || (yen < 0 && sum < math.MinInt64-yen) {
+			return nil, errors.New("the asset classes add up to more than fits")
+		}
 		sum += yen
 		out = append(out, pluginkit.AssetClassTotal{Line: row.line, Date: date, Class: c.class, AmountJPY: yen})
 	}
@@ -199,7 +203,7 @@ func (r row) flag(column string) (bool, error) {
 func eachRow(r io.Reader, want []string, fn func(row) error) error {
 	raw, err := io.ReadAll(r)
 	if err != nil {
-		return err
+		return errors.New("cannot read the file") // err may hold the file's path
 	}
 	text, err := pluginkit.DecodeCP932(raw)
 	if err != nil {
@@ -215,6 +219,9 @@ func eachRow(r io.Reader, want []string, fn func(row) error) error {
 	}
 	columns := map[string]int{}
 	for i, name := range header {
+		if _, ok := columns[name]; ok && slices.Contains(want, name) {
+			return fmt.Errorf("column %s appears twice", name)
+		}
 		columns[name] = i
 	}
 	for _, name := range want {

@@ -56,5 +56,5 @@ One row per date, with a total for each asset class.
 ## When the plugin stops
 
 It refuses the whole file, naming the line but no values, when: a byte is not
-CP932, a column is missing, a date, amount or 0/1 flag cannot be read, or 合計
+CP932, a column is missing or appears twice, a date, amount or 0/1 flag cannot be read, or 合計
 does not match. It never skips or repairs a row.

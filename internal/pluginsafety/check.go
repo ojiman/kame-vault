@@ -79,11 +79,35 @@ func checkPlugin(pluginsDir, name string, registered []string) ([]Violation, err
 			report(rel, "does not parse: %v", err)
 			return nil
 		}
+		packages := map[string]string{} // name in this file -> import path
 		for _, imp := range f.Imports {
-			if p, err := strconv.Unquote(imp.Path.Value); err != nil || !allowedImports[p] {
+			p, err := strconv.Unquote(imp.Path.Value)
+			if err != nil || !allowedImports[p] {
 				report(rel, "imports %s, which is not on the allowlist", imp.Path.Value)
+				continue
 			}
+			local := p[strings.LastIndex(p, "/")+1:]
+			if imp.Name != nil {
+				local = imp.Name.Name
+			}
+			if local == "." {
+				report(rel, "dot import of %s hides which names it uses", imp.Path.Value)
+			}
+			packages[local] = p
 		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				if x, ok := n.X.(*ast.Ident); ok && slices.Contains(forbiddenNames[packages[x.Name]], n.Sel.Name) {
+					report(rel, "uses %s.%s: a plugin may only read the file it is given", packages[x.Name], n.Sel.Name)
+				}
+			case *ast.CallExpr:
+				if fn, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && (fn.Name == "print" || fn.Name == "println") {
+					report(rel, "uses the builtin %s", fn.Name)
+				}
+			}
+			return true
+		})
 		for _, group := range f.Comments {
 			for _, c := range group.List {
 				for _, directive := range []string{"//go:linkname", "//go:embed"} {

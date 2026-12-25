@@ -45,6 +45,16 @@ func NewRule(startDay int, shift Shift, cal *Calendar) (Rule, error) {
 
 // Start returns the first day of period p.
 func (r Rule) Start(p pluginkit.Period) (pluginkit.Date, error) {
+	d, err := r.start(p)
+	if err == nil && !r.cal.covers(d) {
+		return pluginkit.Date{}, fmt.Errorf("%v: %w", d, ErrOutsideCalendar)
+	}
+	return d, err
+}
+
+// start is Start without the range check on the result. Of uses it, so that
+// without a shift the last days of the calendar still have a period.
+func (r Rule) start(p pluginkit.Period) (pluginkit.Date, error) {
 	if r.startDay != 1 {
 		p = p.Prev()
 	}
@@ -78,14 +88,14 @@ func (r Rule) Of(d pluginkit.Date) (pluginkit.Period, error) {
 	if r.startDay != 1 && d.Day >= r.startDay {
 		p = p.Next()
 	}
-	start, err := r.Start(p)
+	start, err := r.start(p)
 	if err != nil {
 		return pluginkit.Period{}, err
 	}
 	if d.Before(start) {
 		return p.Prev(), nil
 	}
-	next, err := r.Start(p.Next())
+	next, err := r.start(p.Next())
 	if err != nil {
 		return pluginkit.Period{}, err
 	}

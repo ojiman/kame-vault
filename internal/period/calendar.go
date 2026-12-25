@@ -44,6 +44,16 @@ func LoadCalendar(r io.Reader) (*Calendar, error) {
 	if len(c.holidays) == 0 {
 		return nil, fmt.Errorf("holiday file has no holidays")
 	}
+	// Every year has holidays, so a year without any is missing data.
+	years := map[int]bool{}
+	for d := range c.holidays {
+		years[d.Year] = true
+	}
+	for y := c.first.Year; y <= c.last.Year; y++ {
+		if !years[y] {
+			return nil, fmt.Errorf("holiday file has no holidays for %d", y)
+		}
+	}
 	return c, nil
 }
 
