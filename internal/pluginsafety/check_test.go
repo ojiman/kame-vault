@@ -37,7 +37,7 @@ func TestCheck(t *testing.T) {
 		{"prints through a dot import", "p/x.go", "package p\n\nimport . \"fmt\"\n\nfunc f() { Println(1) }\n", "dot import"},
 		{"prints with the builtin", "p/x.go", "package p\n\nfunc f() { (println)(1) }\n", "println"},
 		{"reads stdin", "p/x.go", "package p\n\nimport \"fmt\"\n\nfunc f() { fmt.Scanln() }\n", "fmt.Scanln"},
-		{"reads time zone files", "p/x.go", "package p\n\nimport \"time\"\n\nvar l, _ = time.LoadLocation(\"Asia/Tokyo\")\n", "time.LoadLocation"},
+		{"time", "p/x.go", "package p\n\nimport \"time\"\n\nvar t, _ = time.Parse(time.RFC3339, \"2099-01-20T00:00:00+09:00\")\n", `imports "time"`},
 		{"formatting is fine", "p/x.go", "package p\n\nimport \"fmt\"\n\nvar s = fmt.Sprintf(\"%d\", 1)\n", ""},
 		{"assembly", "p/x.s", "TEXT ·f(SB),0,$0\n", "only .go and .md"},
 		{"code beside the registry", "extra.go", "package plugins\n\nimport _ \"net/http\"\n", "only registry.go"},
