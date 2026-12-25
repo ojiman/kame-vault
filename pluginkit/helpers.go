@@ -51,9 +51,11 @@ func ParseYen(s string) (int64, error) {
 	return n, nil
 }
 
-// ParseDate parses s with a time package layout such as "2006/01/02".
+// ParseDate parses s with a time package layout such as "2006/01/02". It
+// returns the date as written, whatever the computer's time zone is.
 func ParseDate(s, layout string) (Date, error) {
-	t, err := time.Parse(layout, s)
+	// Not time.Parse: that one looks up time.Local when s has a zone.
+	t, err := time.ParseInLocation(layout, s, time.UTC)
 	if err != nil {
 		return Date{}, fmt.Errorf("not a date in the form %s", layout)
 	}

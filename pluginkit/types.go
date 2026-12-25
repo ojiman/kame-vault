@@ -40,7 +40,7 @@ type Period struct {
 
 // ParsePeriod parses "YYYY-MM".
 func ParsePeriod(s string) (Period, error) {
-	t, err := time.Parse("2006-01", s)
+	t, err := time.ParseInLocation("2006-01", s, time.UTC)
 	if err != nil {
 		return Period{}, fmt.Errorf("not a period label in the form YYYY-MM")
 	}

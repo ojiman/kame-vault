@@ -73,6 +73,15 @@ func TestParseDate(t *testing.T) {
 	}
 }
 
+// A zone in the text must not move the date.
+func TestParseDateKeepsWrittenDate(t *testing.T) {
+	for _, in := range []string{"2099-01-20T00:00:00+09:00", "2099-01-20T23:59:59-11:00", "2099-01-20T00:00:00Z"} {
+		if d, err := ParseDate(in, time.RFC3339); err != nil || d != (Date{2099, time.January, 20}) {
+			t.Errorf("ParseDate(%s) = %v, %v; want 2099-01-20", in, d, err)
+		}
+	}
+}
+
 func TestDecodeCP932(t *testing.T) {
 	if s, err := DecodeCP932([]byte{0x82, 0xa0}); err != nil || s != "あ" {
 		t.Errorf("DecodeCP932 = %q, %v; want あ", s, err)
