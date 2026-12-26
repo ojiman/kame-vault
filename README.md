@@ -4,8 +4,9 @@ A self-hosted app for household accounts and asset tracking, for users in Japan.
 
 - **Your data stays on your machine.** No bank or card login data is stored.
   No transaction data is sent to outside services. No telemetry.
-- **Monthly, not real-time.** You download the official CSV files from your bank,
-  card, and securities company once a month, and import them ("monthly close").
+- **Your pace, not real-time.** You download the official CSV files from your bank,
+  card, and securities company when you like, for example every weekend, and
+  import them. The pages show how old each number is.
 - **One plugin per institution.** Each bank, card, or securities company is
   supported by its own import plugin. The core does not know any institution.
 - **Japan first.** Shift_JIS CSV files, NISA and taxable accounts, and Japanese
