@@ -16,8 +16,8 @@
 |---|---|---|
 | **M1 Core rules** (this plan) | period, money, pluginkit, plugin safety check, `mf_me` plugin | §5, §6.5 (conversion), §7 |
 | M2 Store and import | SQLite schema, import pipeline, duplicates and held rows, ME migration with cutover, `kv verify` | §6, §6.4, §6.7, §9 |
-| M3 CLI for the monthly close | review, categorize, rules, budgets, balances, FX, share flow, agent output mode, skills | §8, §11 |
-| M4 Web views | V1–V6, read-only, Host check | §10, §6.6 |
+| M3 CLI for the regular routine | review, categorize and learned rules, balances, FX, share flow, agent mode, skills | §6.6, §6.8, §8, §11 |
+| M4 Web views | V0–V4 and V6, three write actions, owner's key, cross-site and Host checks | §10, §6.6, §6.8, §6.9 |
 | M5 First institution plugins | `smbc_card`, `sony_bank`, `nomura`, from the owner's `csv-shape.py` output | §5.5 |
 
 M2 makes the ME history usable; it is the next priority after M1.
