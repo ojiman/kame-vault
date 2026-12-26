@@ -420,6 +420,9 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 - Rows with `amount_jpy` NULL are left out of totals. Every view that leaves
   rows out shows "N rows not converted" with a link to them.
 - Transfers between the user's own accounts are not income or spending.
+- The total of a major category has all its rows: those with a minor category and
+  those without (6.10). Next to the minor categories, the rest is shown as its own
+  line, 中項目なし, so that the lines always add up to the total. **[Builder]**
 
 ### 6.6 Assets, liabilities, and net worth
 
@@ -484,7 +487,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 
 - **Categories.** ME categories are not reused as the app's tree. **[Decided]**
   The plugin passes the ME category (`major/minor`) in `Hints`; it is stored in
-  `source_category`. The config maps each source category to an app category.
+  `source_category`. The config maps each source category to an app category, by its
+  full name (6.10).
   Mapped rows get `category_by = source`; unmapped ones stay uncategorized and
   are listed. The mapping can be changed later and re-applied, because
   `source_category` is kept.
@@ -676,7 +680,13 @@ the pages are. **[Decided]**
 - A transfer between own accounts, or a card payment, is not a category either: it is
   the `is_transfer` flag (6.8). **[Decided]**
 - A row can have a major category without a minor one, for example when an ME category
-  says no more than 食費. **[Builder]**
+  says no more than 食費. Such a row is categorized: `kv review` does not list it, and
+  `kv share prepare` does not collect it (8). **[Builder]**
+- **A category has one full name**, and it is written the same way everywhere: in
+  `kv.json`, in commands, in rules, and in AI answers. A minor category is always
+  `major/minor`; a name without `/` is a major category. So `その他` is the major one,
+  and `車/その他` is a minor one. A name cannot contain `/`, and a name that is not in
+  the tree is refused; kv never guesses. **[Builder]**
 - There is no fixed or variable cost type yet. Only budgets would use it, and they are
   not in the first release (2). **[Builder]**
 
@@ -757,7 +767,9 @@ period function reads it from there. Holidays are not computed by rule.
      (`[{"id": "a1", "text": "店舗 ####"}, ...]`). This is the only command
      that prints description text in agent mode. Runs older than 24 hours, or
      already answered, are refused.
-  3. `kv share answer <run> <file>` takes answers as `item ID → category`.
+  3. `kv share answer <run> <file>` takes answers as `item ID → category`, with the
+     full name of the category (6.10). If one name is not in the tree, nothing of the
+     file is stored.
      kv maps each ID back to its original description locally, so two
      descriptions that look the same after masking still get their own
      answers. Answers are stored with `category_by = ai` and become rules only
@@ -810,6 +822,17 @@ Two places, with one clear owner each:
 
 - JSON needs no new library. `kv config check` validates the file; the app
   refuses to start with an invalid config. Changes are applied on the next run.
+- **A category in use never disappears without a word.** If stored rows, rules, or AI
+  answers use a category that is no longer in the tree, kv refuses the new `kv.json`,
+  changes nothing, and lists these categories with the number of rows, rules, and
+  answers (in agent mode only the numbers). To rename a category, or to merge it into
+  another one, the user says where it goes:
+  `"category_changes": {"食費/外食": "食費/外で食べる"}`.
+  - On the next run kv moves everything that uses the old name, in one transaction.
+    `category_by` stays the same, and learned rules go on working.
+  - The old name must be gone from the tree, and the new one must be in it. Each
+    category needs its own entry, also the minor ones of a renamed major category.
+  - An entry can stay in the file. It does nothing when nothing uses the old name.
 - Users can keep `kv.json` in their own private repository.
 - `kv export` writes the database contents the user entered (rules, balances, FX
   rates, hand-set categories, "checked" marks, rows left out of totals) to JSON, for the user's own backup.
@@ -826,10 +849,10 @@ familiar parts of Money Forward ME. **[Decided]**
 |---|---|---|
 | V0 | Home | Left: total assets, change, history line, breakdown (V4). Right: spending to check (6.9), income and spending of the current period |
 | V1 | Income and spending | By period, last 6–12 periods |
-| V2 | Income and spending | Spending by category, compared with the previous period and the same period last year. A category opens its rows in V6 |
+| V2 | Income and spending | Spending by category, compared with the previous period and the same period last year. A major category shows its minor ones and 中項目なし (6.5). Each line opens its rows in V6 |
 | V3 | Assets | Total assets, liabilities, net worth (6.6). History as a line (3 months, 6 months, 1 year, all) and as a table (date × asset class) |
 | V4 | Assets | Breakdown by asset class or by account, as a pie chart with a table next to it. NISA and taxable shown separately |
-| V6 | Transactions | One period. Columns in the order ME users know: in totals, date, description, amount, account, category, checked. Filters: to check only, category, account, text |
+| V6 | Transactions | One period. Columns in the order ME users know: in totals, date, description, amount, account, category, checked. Filters: to check only, category (a major one includes its minor ones; 中項目なし can be chosen), account, text |
 
 V5 (budget vs. actual) is not in the first release.
 
@@ -900,7 +923,7 @@ kv share prepare               # person only: preview, edit, approve (section 8)
 kv share show <run>            # approved items only, as JSON
 kv share answer <run> <file>   # item ID → category answers, stored as ai
 kv review accept               # person only: accept AI answers, optionally as rules
-kv categorize <row> <category>   # hand-set a category; learns for later rows (6.8)
+kv categorize <row> <category>   # hand-set a category by its full name (6.10); learns for later rows (6.8)
 kv rule add|list|rm ...
 kv balance set <account> <date> <amount>
 kv balance no-debt <period>
@@ -940,6 +963,8 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; same result for any import order; a checked row stays checked after another import |
 | Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written category rule; a row that matches a learned rule and a transfer rule gets both |
+| Categories | a row with only a major category: in the total of the major one, in the line 中項目なし, found by the filter, not in `kv review`, not shared; the lines add up to the total; a learned rule with only a major category is used for later rows; `その他` and `車/その他` are two categories in the mapping, by hand, in a rule, and in an AI answer; a name that is not in the tree refused, and one such AI answer stores nothing of the file |
+| Changed category tree | a category in use removed (refused, nothing changed, numbers right); one not in use removed (fine); renamed and merged with `category_changes`: rows, learned and hand-written rules, and AI answers move, and `category_by` stays; the same file again changes nothing; old name still in the tree, or new name not in it, refused |
 | Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
 | AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: `kv agent` refuses every command that is not on the list; person commands, including `kv web-key show`, refuse to run without a terminal; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
