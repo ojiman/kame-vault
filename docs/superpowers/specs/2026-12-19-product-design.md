@@ -277,7 +277,8 @@ The earlier data model stays, with these changes.
 | `description`, `memo` | |
 | `category_id`, `category_by` | |
 | `source_category` | the category text from the source, if any (ME), kept as it is |
-| `is_transfer`, `include_in_totals` | the user can turn `include_in_totals` off and on for a row |
+| `is_transfer`, `include_in_totals` | the current values, used by all totals. A rule or the user can change `is_transfer`; the user can change `include_in_totals` |
+| `source_is_transfer`, `source_in_totals` | the same two values as the source file gave them (ME). Never changed after the import. NULL when the source does not say |
 | `transfer_account_id` | for a transfer, the user's own account on the other side, when a rule or the user says which. Otherwise NULL |
 | `checked_at` | when the user marked the row as checked (6.9). NULL = not yet. Only the user sets it |
 | `period` | `YYYY-MM`, cached from the period function |
@@ -350,19 +351,33 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   assets; net worth is shown next to it. **[Decided]** How the unpaid amount is
   calculated **[Builder]**:
   - The user enters the unpaid total once (`kv balance set`). From that date on,
-    `unpaid = last snapshot + charges dated after it − payments dated after it`.
-    Refunds make it smaller.
-  - A payment is a transfer on a bank account whose `transfer_account_id` is
-    the card.
-  - All rows count, also those the user left out of totals.
-  - A transfer with no `transfer_account_id` could be a missed card payment, and
-    the unpaid amount would then stay too high. kv does not guess: the assets
-    page shows how many such transfers there are since the snapshot.
-  - Before the first snapshot the card is *unknown*.
+    `unpaid = last snapshot + charges − refunds − payments`, all dated after it.
+  - Charges and refunds are the rows of the card account that are not
+    transfers: money out is a charge, money in is a refund. Rows the user left
+    out of totals count too.
+  - Payments are counted **on the bank side only**: transfers out of another
+    account whose `transfer_account_id` is the card. If the card file also lists
+    the payment, that row is a transfer on the card account and is ignored here,
+    so a payment is never counted twice.
+  - The card is *known* on a date only if nothing is missing in between.
+    Otherwise it is *unknown*, net worth stays empty, and the page says what to
+    do. It is *unknown* when:
+    - there is no snapshot yet;
+    - the `Coverage` of the card's imported files, joined together, has a gap
+      after the snapshot, or ends before the period of that date. A file
+      without `Coverage` does not count here;
+    - there is a transfer out of a bank account after the snapshot with no
+      `transfer_account_id`, because it could be a missed payment.
+  - A user whose card files have no `Coverage` can still enter a snapshot in each
+    period, like for any other liability.
   - A charge can arrive late: dated on or before the snapshot, but imported
     after the snapshot was entered. kv cannot know if the snapshot included it,
     so it does not add it. The import report and the assets page show how many
     such rows there are, and the user can enter a new snapshot.
+- **A no-debt mark never hides a known debt.** If a period has a no-debt mark and
+  a liability account is *known* and not zero on a date in it, net worth for that
+  date stays empty and the page shows the conflict. `kv balance no-debt` refuses
+  a period that already has such an account. **[Builder]**
 - **Values between updates.** An asset account keeps its latest value until a
   newer one arrives, and every view shows the date of that value. After
   `closed_at` it is zero. An account with no value yet is left out, and the view
@@ -444,6 +459,10 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   files, grouped by `source_period`, for every ME period up to the cutover:
   number of rows, sum of included income, sum of included spending, number of
   transfers, and for asset history the total of each asset class on each date.
+  It uses only values that nobody can change after the import (`amount`,
+  `source_in_totals`, `source_is_transfer`, `source_period`). So a user who
+  leaves a row out of totals, or a rule that marks a transfer, never makes a
+  correct migration fail.
   Pass = every number matches exactly. The output contains only pass/fail per period and the names of the
   checks that failed, so it can be shared without showing data.
 
@@ -455,8 +474,12 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   imported later. Rows already stored do not change. **[Decided]**
 - A later correction for the same account and description replaces the rule.
   Setting a row back to "uncategorized" removes it. **[Builder]**
-- Learned rules win over other rules, because they are the user's most exact
-  statement. They never change `is_transfer`. **[Builder]**
+- **Category and transfer are two separate decisions.** For each row, kv first
+  looks for the best rule with a transfer flag, which sets `is_transfer` and
+  `transfer_account_id`. Then it looks for the best rule with a category. A
+  learned rule takes part only in the second step, where it wins over other
+  rules. So it can never stop a card payment from being seen as one.
+  **[Builder]**
 
 ### 6.9 Spending to check
 
@@ -469,16 +492,22 @@ reason: **[Decided]** (the three reasons and the exception) + **[Builder]**
 |---|---|
 | Large | the amount is `check.large_amount` yen or more [10,000], or the yen amount is unknown (no rate) |
 | New merchant | no row with the same normalized description has an earlier date, at any amount. Migrated rows count as earlier rows |
-| Repeated | two or more rows have the same account, date, amount, and normalized description. All of them are listed |
+| Repeated | two or more rows have the same `identity_key` (6.4: account, date, currency, amount, normalized description). All of them are listed |
 
 - **Exception for monthly payments** (for example rent). A row is not "large" if
   each of the two periods before it has a row with the same account and
   normalized description, and its amount is within 10% of the one in the
   previous period. So a payment that jumps is listed again. The other two
   reasons still apply.
-- `check.from` defaults to `cutover_date`, or to the date of the first import
-  when there is no migration. Without it, the first import would list almost
-  every old row.
+- `check.from` defaults to `cutover_date`. Without a migration there is no
+  default: the user sets the date in `kv.json`, and `kv config check` asks for
+  it. It never depends on when or in which order files were imported.
+- **Held rows** (6.4) are not stored transactions, so they are not in this list.
+  A second real purchase could be hidden there. So the list also shows how many
+  rows are held back and not decided yet, and V6 can show them. The decision
+  stays in the CLI (`kv held`). Rows that are held only because two downloads
+  overlap are counted separately: the row's date is inside the `Coverage` of
+  both files, so the newer file already gave the full number for that day.
 - Reasons are calculated from the stored rows, so the order of imports does not
   matter. "Checked" is stored and never removed by an import.
 - Checking a row, changing its category, and leaving it out of totals are three
@@ -577,8 +606,15 @@ period function reads it from there. Holidays are not computed by rule.
   It never prints amounts, dates, descriptions, memos, account names, **file
   names, or paths** (file names can contain account names or dates; batch IDs
   are used instead). `kv share show` is the only exception, under the rules
-  above. Commands that only make sense for a person (`kv review`,
-  `kv share prepare`, `kv held list`) refuse to run in agent mode.
+  above.
+- **An agent may not make decisions for the user.** In agent mode only these
+  commands run: `kv import --inbox`, `kv share show`, `kv share answer`,
+  `kv close`, `kv verify`, and `kv config check`. Every other command is
+  refused, also ones added later, until this list names it. So an agent can
+  suggest a category, but only a person can accept it, set one by hand, create a
+  rule, decide on held rows, or enter a balance. Agent mode protects against
+  mistakes, not against an agent that turns it off; the permission settings
+  below do that. **[Builder]**
 - **No file names on the input side either.** In agent mode, `kv import` takes
   no file arguments: only `kv import --inbox`, which imports every file in the
   inbox folder and reports batch IDs. How files get into the inbox (the user,
@@ -645,7 +681,8 @@ Because the web can now write **[Builder]**:
 - Changes are made only by `POST`. A `GET` never changes anything.
 - Requests from other sites are refused with Go's
   `http.CrossOriginProtection` (standard library), with no trusted origins and
-  no bypass.
+  no bypass. It only stops other web pages in the owner's browser, so the session
+  in 10.3 is needed as well.
 - Pages cannot be put in a frame and load nothing from other sites
   (`Content-Security-Policy: default-src 'self'; frame-ancestors 'none';
   form-action 'self'; base-uri 'none'`).
@@ -654,11 +691,21 @@ Because the web can now write **[Builder]**:
 
 ### 10.3 Access **[Builder]**
 
-- Default address `127.0.0.1:8080`. The app has **no login** in v1.
-- Binding to a non-loopback address needs `--allow-remote`, and the docs say:
-  anyone who can reach the port can see everything and make the three changes
-  above, so put it behind something that authenticates (for example a VPN such
-  as Tailscale).
+- Default address `127.0.0.1:8080`.
+- **Every page and every change needs the owner's key.** Being able to reach the
+  port is not enough: other programs, other users of the computer, and other
+  devices on the network can reach it too.
+  - kv creates a random 256-bit key in the data folder (mode `0600`) on the first
+    `kv serve`. `kv web-key show` prints it and `kv web-key reset` replaces it.
+  - The owner enters it once per browser. The browser then gets a session cookie
+    (random, `HttpOnly`, `SameSite=Strict`, `Secure` when served over HTTPS) that
+    ends after 90 days, on log-out, or when the key is reset. kv stores only a
+    hash of it.
+  - Without a session, only the log-in page answers. The key is never accepted
+    in a URL.
+- Binding to a non-loopback address needs `--allow-remote`. The docs say to reach
+  it only through an encrypted connection (for example a VPN such as Tailscale),
+  because plain HTTP would show the key and the data to the network.
 - The server checks the `Host` header of every request against the bound
   address and an allowlist, to block DNS rebinding.
 
@@ -672,7 +719,7 @@ kv review                     # uncategorized rows
 kv share prepare               # person only: preview, edit, approve (section 8)
 kv share show <run>            # approved items only, as JSON
 kv share answer <run> <file>   # item ID → category answers, stored as ai
-kv review accept               # accept AI answers, optionally as rules
+kv review accept               # person only: accept AI answers, optionally as rules
 kv categorize <row> <category>   # hand-set a category; learns for later rows (6.8)
 kv rule add|list|rm ...
 kv balance set <account> <date> <amount>
@@ -684,6 +731,7 @@ kv migrate confirm            # person only: the cutover ME period was fully exp
 kv verify mf_me <folder>      # compare DB with the ME export
 kv config check
 kv serve [--addr 127.0.0.1:8080]
+kv web-key show | reset       # the owner's key for the web (10.3)
 ```
 
 ## 12. Deployment
@@ -702,15 +750,15 @@ kv serve [--addr 127.0.0.1:8080]
 | Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
-| Migration | cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
+| Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
-| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero); card: before the first snapshot (unknown), charges, refunds and payments after it, a row left out of totals still counts, late charge not added but reported, transfer without the other account reported |
+| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero); card: before the first snapshot (unknown), charges, refunds and payments after it, a row left out of totals still counts, payment listed by both bank and card counted once, gap or missing `Coverage` (unknown), transfer without the other account (unknown), late charge not added but reported; no-debt mark with a known debt (conflict, empty) |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between; closed account |
-| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; transfers; same result for any import order; a checked row stays checked after another import |
-| Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written rule |
-| Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text |
-| AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
+| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; held row counted, overlap counted separately; transfers; same result for any import order; a checked row stays checked after another import |
+| Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written category rule; a card payment that matches a learned rule and a transfer rule gets both |
+| Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset |
+| AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: every command that is not on the list is refused; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
 ## 14. Approaches considered
