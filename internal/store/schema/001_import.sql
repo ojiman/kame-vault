@@ -1,6 +1,13 @@
 -- Money is an integer in the minor unit of its currency (yen, cents).
 -- Dates are YYYY-MM-DD. Booleans are 0 or 1.
 
+-- Which kv.json was taken over last. A kv that still runs with another one stores
+-- nothing more.
+CREATE TABLE settings (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    fingerprint TEXT NOT NULL
+) STRICT;
+
 -- A copy of the accounts in kv.json. The user changes them there.
 CREATE TABLE accounts (
     id           TEXT PRIMARY KEY,

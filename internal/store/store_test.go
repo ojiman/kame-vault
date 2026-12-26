@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,10 +132,12 @@ func TestRefusedRows(t *testing.T) {
 		"line 0":           wrong(func(r *pluginkit.Transaction) { r.Line = 0 }),
 		"no such date":     wrong(func(r *pluginkit.Transaction) { r.Date.Day = 31 }),
 		"after calendar":   wrong(func(r *pluginkit.Transaction) { r.Date.Year = 2099 }),
-		"unknown currency": wrong(func(r *pluginkit.Transaction) { r.Amount.Currency = "XXX" }),
+		"unknown currency": wrong(func(r *pluginkit.Transaction) { r.Amount.Currency = "SECRET" }),
 	} {
 		_, err := load(s, "1", buy(2, "X"), r)
-		if !errors.As(err, &Refusal{}) || !strings.Contains(err.Error(), "line") || strings.Contains(err.Error(), "SECRET") {
+		text := fmt.Sprint(err)
+		if !errors.As(err, &Refusal{}) || !strings.Contains(text, "line") ||
+			strings.Contains(text, "SECRET") || strings.Contains(text, "2099") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -266,5 +269,74 @@ func TestAddMatchedKeepsTheRule(t *testing.T) {
 	}
 	if n := count(t, s, "transactions"); n != 1 {
 		t.Errorf("%d transactions, want 1", n)
+	}
+}
+
+// A plugin gives every row an ID, or no row. Otherwise kv could not see that a
+// row with an ID is the one it stored without.
+func TestRowsWithAndWithoutID(t *testing.T) {
+	plain, withID := buy(2, "X"), buy(3, "X")
+	withID.ExternalID = "id-1"
+	for name, files := range map[string][2][]pluginkit.Transaction{
+		"ID comes later": {{plain}, {withID}},
+		"ID goes away":   {{withID}, {plain}},
+		"one file":       {{}, {plain, withID}},
+	} {
+		s := open(t, t.TempDir(), testConfig(t, refA))
+		if _, err := load(s, "1", files[0]...); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := load(s, "2", files[1]...); !errors.As(err, &Refusal{}) || !strings.Contains(err.Error(), "ID") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if n := count(t, s, "transactions"); n != len(files[0]) {
+			t.Errorf("%s: %d transactions, want %d", name, n, len(files[0]))
+		}
+	}
+}
+
+// Another kv took over a changed kv.json. This one still has the old settings,
+// for example other periods, so it must not store anything.
+func TestSettingsChangedByAnotherKV(t *testing.T) {
+	dir := t.TempDir()
+	old, changed := testConfig(t, refA), testConfig(t, refA)
+	old.Fingerprint, changed.Fingerprint = "old", "new"
+	first := open(t, dir, old)
+	if _, err := load(first, "1", buy(2, "X")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := load(first, "2", buy(2, "X"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open(t, dir, changed)
+	if _, err := load(first, "3", buy(2, "Y")); err == nil || errors.As(err, &Refusal{}) || !strings.Contains(err.Error(), "kv.json") {
+		t.Errorf("import: %v", err)
+	}
+	if err := first.AddMatched(res.Batch, 2); err == nil {
+		t.Error("a row was added with old settings")
+	}
+	if n := count(t, first, "transactions"); n != 1 {
+		t.Errorf("%d transactions, want 1", n)
+	}
+}
+
+// A plugin was fixed and now says that a line does not count. The report says it
+// is different, but the line is not offered again: the file has it only once.
+func TestOneLineIsOfferedOnce(t *testing.T) {
+	s := open(t, t.TempDir(), testConfig(t, refA))
+	if _, err := load(s, "1", buy(2, "X")); err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	out := buy(2, "X")
+	out.Hints.IncludeInTotals = &no
+	res, err := s.Import(ImportFile{PluginID: "test", Name: "1", SHA256: "1", Again: true,
+		Result: &pluginkit.Result{Transactions: []pluginkit.Transaction{out}}}, func() error { return nil })
+	if err != nil || res.Different != 1 {
+		t.Errorf("%+v, %v", res, err)
+	}
+	if n := count(t, s, "matched_rows"); n != 0 {
+		t.Errorf("%d matched rows, want none", n)
 	}
 }

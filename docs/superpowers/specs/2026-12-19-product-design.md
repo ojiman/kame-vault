@@ -175,7 +175,7 @@ type Transaction struct {
     Date        civil.Date
     Amount      Money     // minor units + currency; negative = money out
     Description string
-    ExternalID  string    // stable ID from the source, if it has one
+    ExternalID  string    // stable ID from the source; every row has one, or none has
     Hints       Hints     // optional: category, transfer, include flags from the source
 }
 ```
@@ -340,7 +340,9 @@ shows them, and `kv matched add <batch>:<line>` adds one as a separate purchase.
 kv first says how many equal rows are stored, and then does what the user says: a
 wrong choice here can count a purchase twice, and that is accepted. **[Decided]**
 One line of a file can be added only once, also after `--again`: a line that this
-file already stored or listed with the same values is not listed a second time.
+file already stored or listed with the same account, date, currency, amount, and
+description is not listed a second time. This is also so when a fixed plugin gives
+other flags: the line is still one purchase, and the report says "different".
 **[Builder]**
 
 Two cases kv cannot see: **[Builder]**
@@ -350,6 +352,10 @@ Two cases kv cannot see: **[Builder]**
 - One purchase whose date, amount, or description the company changed between two
   downloads. Both are stored. The user leaves one out of totals. This is looked at
   again with the first card plugin (M5).
+
+A plugin gives every row an `ExternalID`, or no row. kv refuses a file that breaks
+this, also compared with the stored rows of the same plugin: kv could not see that
+a row with an ID is the one it stored without. **[Builder]**
 
 **Same file again.** Two files are the same when the plugin, the bytes (SHA-256),
 and what the plugin takes from the file name (`SourcePeriod`, `Coverage`, account
@@ -377,6 +383,14 @@ inbox, the file stays there and the next run imports it from there. The report
 names files that wait there. If kv stops halfway, the next run looks at files left
 aside first, sees which of them are already imported, adds no rows for these, and
 finishes the removal. kv never moves or deletes files outside its data folder.
+Only one kv works in the inbox at a time; another one waits.
+
+**What a report may say.** File names, account refs, lines, and counts. What a plugin
+writes (an error, a remark) can have contents of the file, so kv shows it only to a
+person at a terminal. Otherwise it says only which line it is. **[Builder]**
+
+**Settings and running programs.** A kv that is still running with an older `kv.json`
+than the one taken over last stores nothing and says so. **[Builder]**
 
 **Account refs stay fixed once used.** After an import has used a ref, kv refuses
 a `kv.json` that removes it or points it to another account: the same rows would

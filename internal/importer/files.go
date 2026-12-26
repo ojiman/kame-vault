@@ -9,9 +9,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/ojiman/kame-vault/internal/store"
 )
+
+// lockFile is locked while kv works in the inbox.
+const lockFile = "inbox.lock"
 
 // Folders in the data folder (design §6.4).
 const (
@@ -22,8 +26,13 @@ const (
 
 // Inbox imports every file in the inbox folder of the data folder, and removes
 // those that are imported and archived. Files left over from an interrupted run
-// come first.
+// come first. Only one kv does this at a time; another one waits.
 func Inbox(s *store.Store, o Options) ([]FileReport, error) {
+	unlock, err := lock(filepath.Join(s.Dir(), lockFile))
+	if err != nil {
+		return nil, fmt.Errorf("the inbox cannot be locked: %w", err)
+	}
+	defer unlock()
 	left, err := filepath.Glob(filepath.Join(globEscape(s.Dir()), asideDir, "*", "*"))
 	if err != nil {
 		return nil, err
@@ -50,7 +59,7 @@ func Inbox(s *store.Store, o Options) ([]FileReport, error) {
 	for _, path := range paths {
 		f, err := read(path)
 		if errors.Is(err, fs.ErrNotExist) {
-			continue // another kv was faster
+			continue // the user took it away
 		}
 		if err != nil {
 			reports = append(reports, FileReport{File: filepath.Base(path), Reason: "the file cannot be read"})
@@ -72,6 +81,26 @@ func Inbox(s *store.Store, o Options) ([]FileReport, error) {
 		reports = append(reports, r)
 	}
 	return reports, nil
+}
+
+// lock waits until no other kv has the lock. The system frees it when kv ends, also
+// after a crash. The file itself stays: removing it would let two kv have a lock.
+func lock(path string) (unlock func(), err error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }
 
 // archive writes raw/<sha256>/<file name>. It is safe to do again.
@@ -131,7 +160,7 @@ func remove(dataDir, path string, f file) (waiting string, err error) {
 		if err := os.Rename(path, to); err != nil {
 			os.Remove(aside)
 			if errors.Is(err, fs.ErrNotExist) {
-				return "", nil // another kv was faster
+				return "", nil // the user took it away
 			}
 			return "", err
 		}
@@ -139,8 +168,6 @@ func remove(dataDir, path string, f file) (waiting string, err error) {
 	}
 	now, err := os.ReadFile(path)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return "", nil // another kv was faster
 	case err != nil:
 		return "", err
 	case !bytes.Equal(now, f.data):
@@ -149,7 +176,7 @@ func remove(dataDir, path string, f file) (waiting string, err error) {
 		}
 		return filepath.Rel(dataDir, path)
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(path); err != nil {
 		return "", err
 	}
 	os.Remove(filepath.Dir(path)) // only if it is empty

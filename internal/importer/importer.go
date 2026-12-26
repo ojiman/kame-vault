@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/ojiman/kame-vault/internal/store"
@@ -50,6 +52,10 @@ type FileReport struct {
 	DifferentLines []int // where the Different rows are in the file
 	Warnings       []string
 	Reason         string // why the file was refused
+
+	// FromPlugin is what the plugin itself wrote. It can have contents of the
+	// file, so it is for a person only. All other texts have none.
+	FromPlugin []string
 }
 
 // Files imports the given files. The files stay where they are. In a dry run,
@@ -92,8 +98,33 @@ func read(path string) (file, error) {
 	if !info.Mode().IsRegular() {
 		return file{}, errors.New("not a file")
 	}
-	data, err := os.ReadFile(path)
-	return file{filepath.Base(path), data, info.ModTime()}, err
+	f, err := os.Open(path)
+	if err != nil {
+		return file{}, err
+	}
+	defer f.Close()
+	return readFrom(f)
+}
+
+// readFrom takes the time and the contents from the open file. By its name, the
+// two could come from different files.
+func readFrom(f *os.File) (file, error) {
+	info, err := f.Stat()
+	if err != nil {
+		return file{}, err
+	}
+	data, err := io.ReadAll(f)
+	return file{filepath.Base(f.Name()), data, info.ModTime()}, err
+}
+
+var lineInError = regexp.MustCompile(`^line ([0-9]+):`)
+
+// parseProblem says where a plugin stopped, without the words of the plugin.
+func parseProblem(err error) string {
+	if m := lineInError.FindStringSubmatch(err.Error()); m != nil {
+		return "line " + m[1] + ": the plugin cannot read this line"
+	}
+	return "the plugin cannot read this file"
 }
 
 // importFile returns an error only if kv itself has a problem. A problem with the
@@ -110,7 +141,8 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 	}
 	result, err := p.Parse(bytes.NewReader(f.data), f.name)
 	if err != nil {
-		return refused(err.Error())
+		report.FromPlugin = []string{err.Error()}
+		return refused(parseProblem(err))
 	}
 	res, err := s.Import(store.ImportFile{
 		PluginID: p.Info().ID, Name: f.name, SHA256: f.sha256(), Time: f.time, Result: result,
@@ -131,7 +163,8 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 	report.Inserted, report.AlreadyStored, report.Different = res.Inserted, res.AlreadyStored, res.Different
 	report.NotConverted, report.DifferentLines = res.NotConverted, res.DifferentLines
 	for _, w := range result.Warnings {
-		report.Warnings = append(report.Warnings, fmt.Sprintf("line %d: %s", w.Line, w.Message))
+		report.Warnings = append(report.Warnings, fmt.Sprintf("line %d: the plugin has a remark", w.Line))
+		report.FromPlugin = append(report.FromPlugin, fmt.Sprintf("line %d: %s", w.Line, w.Message))
 	}
 	return report, nil
 }

@@ -42,7 +42,7 @@ func (s *Store) Matched() ([]MatchedRow, error) {
 
 // AddMatched stores a matched row as a separate purchase. It works once per row.
 func (s *Store) AddMatched(batch int64, line int) error {
-	return s.inTx(func(tx *sql.Tx) error {
+	return s.inTxWithSettings(func(tx *sql.Tx) error {
 		r := row{}
 		r.Line = line
 		var date, plugin string

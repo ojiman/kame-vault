@@ -37,10 +37,21 @@ func TestClean(t *testing.T) {
 func TestReport(t *testing.T) {
 	var out bytes.Buffer
 	printReport(&out, importer.FileReport{File: "card.csv", Status: importer.Imported, Batch: 7, Inserted: 1,
-		AlreadyStored: 2, Different: 2, DifferentLines: []int{4, 9}, NotConverted: 1, Warnings: []string{"line 3: skipped"}}, false)
-	for _, want := range []string{"batch 7", "1 new", "2 already stored", "Lines: 4 9", "1 in foreign money", "note: line 3"} {
+		AlreadyStored: 2, Different: 2, DifferentLines: []int{4, 9}, NotConverted: 1, Warnings: []string{"line 3: skipped"}, FromPlugin: []string{"SECRET"}}, false, true)
+	for _, want := range []string{"batch 7", "1 new", "2 already stored", "Lines: 4 9", "1 in foreign money", "note: line 3", "SECRET"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("%q is missing in:\n%s", want, out.String())
+		}
+	}
+}
+
+// Text from a plugin can have contents of the file.
+func TestReportWithoutAPerson(t *testing.T) {
+	for _, status := range []importer.Status{importer.Refused, importer.Imported} {
+		var out bytes.Buffer
+		printReport(&out, importer.FileReport{File: "card.csv", Status: status, FromPlugin: []string{"SECRET"}}, false, false)
+		if strings.Contains(out.String(), "SECRET") {
+			t.Errorf("status %d: %s", status, out.String())
 		}
 	}
 }

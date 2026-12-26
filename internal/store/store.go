@@ -50,6 +50,8 @@ type Store struct {
 	dir  string
 	db   *sql.DB
 	rule period.Rule
+
+	fingerprint string // of the kv.json that rule comes from
 }
 
 // Open opens the database in dataDir, or creates it, and takes over changed
@@ -81,7 +83,7 @@ func Open(dataDir string, cfg *config.Config) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{dir: dir, db: db, rule: cfg.Period}
+	s := &Store{dir: dir, db: db, rule: cfg.Period, fingerprint: cfg.Fingerprint}
 	err = s.inTx(func(tx *sql.Tx) error {
 		if err := migrate(tx); err != nil {
 			return err
@@ -115,6 +117,21 @@ func (s *Store) inTx(f func(tx *sql.Tx) error) error {
 		return fmt.Errorf("database: %w", err)
 	}
 	return nil
+}
+
+// inTxWithSettings is inTx for changes that depend on kv.json. Another kv can take
+// over a changed file while this one runs.
+func (s *Store) inTxWithSettings(f func(tx *sql.Tx) error) error {
+	return s.inTx(func(tx *sql.Tx) error {
+		var now string
+		if err := tx.QueryRow("SELECT fingerprint FROM settings").Scan(&now); err != nil {
+			return fmt.Errorf("database: %w", err)
+		}
+		if now != s.fingerprint {
+			return errors.New("kv.json was changed while kv was running; nothing was stored, please start kv again")
+		}
+		return f(tx)
+	})
 }
 
 //go:embed schema/*.sql

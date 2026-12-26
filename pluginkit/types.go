@@ -100,7 +100,7 @@ type Transaction struct {
 	Amount      Money
 	Description string
 	Memo        string
-	ExternalID  string
+	ExternalID  string // a stable ID from the file; a plugin gives one to every row, or to none
 	Hints       Hints
 }
 

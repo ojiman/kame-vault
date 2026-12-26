@@ -148,7 +148,7 @@ func runImport(args []string, env Env) error {
 	}
 	refused := false
 	for _, r := range reports {
-		printReport(env.Stdout, r, o.DryRun)
+		printReport(env.Stdout, r, o.DryRun, env.Terminal)
 		refused = refused || r.Status == importer.Refused
 	}
 	switch {
@@ -162,15 +162,15 @@ func runImport(args []string, env Env) error {
 	return nil
 }
 
-// printReport shows names, lines, and counts. Never amounts or descriptions.
-func printReport(w io.Writer, r importer.FileReport, dryRun bool) {
+// printReport shows names, lines, and counts, never amounts or descriptions. Only
+// a person also sees what the plugin wrote.
+func printReport(w io.Writer, r importer.FileReport, dryRun, person bool) {
 	line := func(format string, args ...any) { fmt.Fprintf(w, "  "+format+"\n", args...) }
 	fmt.Fprintf(w, "%s: ", clean(r.File))
 	switch r.Status {
 	case importer.Refused:
 		fmt.Fprintln(w, "REFUSED, nothing was stored")
 		line("%s", clean(r.Reason))
-		return
 	case importer.AlreadyImported:
 		fmt.Fprintln(w, "already imported, nothing to do")
 	default:
@@ -196,6 +196,11 @@ func printReport(w io.Writer, r importer.FileReport, dryRun bool) {
 	}
 	for _, warning := range r.Warnings {
 		line("note: %s", clean(warning))
+	}
+	if person {
+		for _, text := range r.FromPlugin {
+			line("the plugin says: %s", clean(text))
+		}
 	}
 }
 

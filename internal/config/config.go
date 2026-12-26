@@ -4,6 +4,8 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,7 @@ type Config struct {
 	Accounts    []Account
 	AccountRefs []AccountRef
 	Period      period.Rule
+	Fingerprint string // changes with every change of the file
 }
 
 // Account is one account of the user.
@@ -153,5 +156,6 @@ func parse(data []byte) (*Config, error) {
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	return &Config{file.Accounts, file.AccountRefs, rule}, nil
+	sum := sha256.Sum256(data)
+	return &Config{file.Accounts, file.AccountRefs, rule, hex.EncodeToString(sum[:])}, nil
 }

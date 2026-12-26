@@ -83,6 +83,10 @@ func takeOver(tx *sql.Tx, cfg *config.Config) error {
 	if err := checkMigration(tx); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`INSERT INTO settings (id, fingerprint) VALUES (1, ?)
+		ON CONFLICT (id) DO UPDATE SET fingerprint = excluded.fingerprint`, cfg.Fingerprint); err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
 	return updatePeriods(tx, cfg)
 }
 
@@ -116,7 +120,7 @@ func updatePeriods(tx *sql.Tx, cfg *config.Config) error {
 		}
 		p, err := cfg.Period.Of(date)
 		if err != nil {
-			return fmt.Errorf("the period of a stored row: %w", err)
+			return errors.New("a stored row is outside the holiday calendar")
 		}
 		if p.String() == d.period {
 			continue

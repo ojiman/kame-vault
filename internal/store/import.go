@@ -65,7 +65,7 @@ type row struct {
 func (s *Store) Import(f ImportFile, beforeCommit func() error) (ImportResult, error) {
 	var res ImportResult
 	errDryRun := errors.New("dry run")
-	err := s.inTx(func(tx *sql.Tx) error {
+	err := s.inTxWithSettings(func(tx *sql.Tx) error {
 		if !f.Again {
 			var n int
 			if err := tx.QueryRow("SELECT count(*) FROM import_batches WHERE file_key = ?", fileKey(f)).Scan(&n); err != nil {
@@ -158,6 +158,10 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 		return nil, refuse("these accounts are not in kv.json (account_refs, plugin %q): %q", f.PluginID, unknown)
 	}
 
+	if err := checkIDs(tx, f); err != nil {
+		return nil, err
+	}
+
 	rows := make([]row, 0, len(f.Result.Transactions))
 	lines := map[int]bool{}
 	ids := map[string]string{}
@@ -175,7 +179,7 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 			return nil, refuse("line %d: there is no such date", t.Line)
 		}
 		if _, err := money.MinorDigits(t.Amount.Currency); err != nil {
-			return nil, refuse("line %d: %v", t.Line, err)
+			return nil, refuse("line %d: kv does not know this currency", t.Line)
 		}
 		r := row{Transaction: t, account: a.id}
 		r.identity = hash(a.id, t.Date.String(), t.Amount.Currency, fmt.Sprint(t.Amount.Minor), normalize(t.Description))
@@ -190,6 +194,26 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 	}
 	slices.SortFunc(rows, func(a, b row) int { return cmp.Compare(a.Line, b.Line) })
 	return rows, nil
+}
+
+// checkIDs is the rule that a plugin gives every row an ID, or no row. Rows with
+// and without an ID are never compared, so a mix could store one purchase twice.
+func checkIDs(tx *sql.Tx, f ImportFile) error {
+	var with, without bool // stored, or in this file
+	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM transactions WHERE plugin_id = ?1 AND external_id IS NOT NULL),
+		EXISTS (SELECT 1 FROM transactions WHERE plugin_id = ?1 AND external_id IS NULL)`, f.PluginID).Scan(&with, &without)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	for _, t := range f.Result.Transactions {
+		with = with || t.ExternalID != ""
+		without = without || t.ExternalID == ""
+		if with && without {
+			return refuse("line %d: some rows from the plugin %q have an ID and some do not, "+
+				"so kv cannot see which of them are the same", t.Line, f.PluginID)
+		}
+	}
+	return nil
 }
 
 // flags is equal for rows that the file counts in the same way. A file that does
@@ -338,7 +362,9 @@ type knownLine struct {
 }
 
 // knownLines returns the rows that the same bytes brought in earlier, stored or
-// listed. They are not offered to the user a second time.
+// listed. They are not offered to the user a second time, also if a fixed plugin
+// now gives other flags: one line is one purchase, so adding it would count it
+// twice. The report still says that such a row is different.
 func knownLines(tx *sql.Tx, f ImportFile) (map[knownLine]bool, error) {
 	known := map[knownLine]bool{}
 	rows, err := tx.Query(`
@@ -376,7 +402,7 @@ func timeText(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 func (s *Store) insertTransaction(tx *sql.Tx, plugin string, batch int64, sourcePeriod sql.NullString, r row) (converted bool, err error) {
 	p, err := s.rule.Of(r.Date)
 	if err != nil {
-		return false, refuse("line %d: %v", r.Line, err)
+		return false, refuse("line %d: the date is outside the holiday calendar", r.Line)
 	}
 	var yen *int64
 	if r.Amount.Currency == "JPY" { // exchange rates come with M3
