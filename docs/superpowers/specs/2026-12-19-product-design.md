@@ -240,7 +240,7 @@ The earlier data model stays, with these changes.
 1. Keep the source: every row points to its import batch and source line, and
    the raw file is archived. This is for tracing and checking, not for
    rebuilding: v1 has **no rebuild command**. User judgments (categories,
-   kept held rows, balances) live only in the database, so the database is what gets
+   added matched rows, balances) live only in the database, so the database is what gets
    backed up. **[Builder]**
 2. Import is idempotent.
 3. Money is integer. Native amount in minor units with its currency, and a
@@ -262,9 +262,9 @@ The earlier data model stays, with these changes.
 | `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Entered by hand or read from a bank CSV. |
-| `import_batches` | plugin ID, file name, `file_sha256` UNIQUE, raw path, counts, status |
+| `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), raw path, counts, status |
 | `share_runs`, `share_items` | approved share runs (8): run ID, created, state; item ID → original description |
-| `held_rows` | rows held back as possible duplicates (6.4): batch, line, parsed values, state (`held`, `kept`, `dropped`) |
+| `matched_rows` | rows not added because an equal row is stored (6.4): batch, line, parsed values, `added_at` when the user added it anyway |
 
 ### 6.3 `transactions`
 
@@ -286,28 +286,98 @@ The earlier data model stays, with these changes.
 | `plugin_id`, `external_id`, `identity_key` | see 6.4 |
 | `import_batch_id`, `source_line` | |
 
-### 6.4 Duplicates **[Builder]**
+### 6.4 Duplicates
 
-Two different checks, with two different jobs:
+**Importing is idempotent.** Files can be imported again, in any order and as
+often as the user likes: the stored transactions are the same as after importing
+each one once. kv decides only what it can know from the files. Anything else is
+the user's decision. **[Decided]**
 
-1. **Same file again.** `import_batches.file_sha256` is unique. The same file
-   is skipped as a whole.
-2. **Same transaction in another file** (for example, two downloads with
-   overlapping dates).
-   - If the source has an `ExternalID`, unique key `(plugin_id, external_id)`.
-   - Otherwise `identity_key = hash(account, date, currency, amount,
-     normalized description)`. For each key, the import counts `k` rows in the new file
-     and `m` rows already stored for the same account. It inserts `k − m`
-     rows when `k > m`, and none otherwise.
-   - Rows held back this way are **never dropped silently**. They are stored
-     in a `held_rows` table with their batch, file, line, and parsed values,
-     and the import report lists how many there are. After the import,
-     `kv held list` shows them and `kv held keep <batch>:<line>...` inserts
-     the chosen ones (`kv held drop` marks them as real duplicates). This works
-     after the file was committed, so the file never needs to be imported
-     again, and `<batch>:<line>` is exact even when one import had several
-     files. This covers the rare case of two real, identical purchases that
-     arrive in two different files.
+- **One exception: two files say different things about the same transaction.** kv
+  cannot know which file is right, so the one imported first stays, and here the
+  order matters. The report always counts these rows as "different", with their
+  line numbers. This can happen in three ways:
+  - the same `ExternalID` with changed contents (a row edited in ME between two
+    exports). `kv verify` against the other file fails for that period;
+  - rows without an ID that are equal by the rule below, but with other source
+    flags (transfer, in totals). The flags are not part of `identity_key`:
+    otherwise a changed flag would store the purchase twice;
+  - a migrated asset total with another value.
+  They are compared with the values as imported (`source_is_transfer`,
+  `source_in_totals`), so a change by the user or a rule is never "different".
+- Details that do not decide if rows are equal (memo, source category, line,
+  batch) come from the file that was imported first.
+
+**Same row in another file.** Weekly downloads overlap, so most rows of a new file
+are already stored. **[Decided]**
+
+- Two rows are the same when account, date, currency, amount, and normalized
+  description are equal: `identity_key` is a hash of these. The date is the date of
+  use when the file has two dates. Normalizing makes full-width and half-width
+  letters and all spaces equal, and nothing else.
+- For each key, kv counts `k` rows in the new file and `m` stored rows, and adds
+  `k − m` rows if `k > m`, otherwise none. So two equal purchases in one file are
+  both stored, and a purchase is not stored again next week. To choose which rows
+  are missing, kv first pairs new and stored rows that also have the same source
+  flags. It pairs the rest in a fixed order: new rows by line number, stored rows
+  in the order they were stored. These pairs are "different". New rows left
+  without a pair are added.
+- A stored row counts whatever the user did to it. A row left out of totals does
+  not come back with the next import.
+- If the source has an `ExternalID`, only the ID counts: unique key
+  `(plugin_id, external_id)`. A row with a known ID and changed contents is
+  reported as "different from what is stored", with its line number. If one file
+  has the same ID twice with different contents, the file is refused.
+- **An import never changes a stored row** or a stored asset total (one value per
+  date and asset class).
+
+**Rows that were not added are never dropped silently.** The report counts them.
+Rows without an `ExternalID` are also stored in `matched_rows`; `kv matched list`
+shows them, and `kv matched add <batch>:<line>` adds one as a separate purchase.
+kv first says how many equal rows are stored, and then does what the user says: a
+wrong choice here can count a purchase twice, and that is accepted. **[Decided]**
+One line of a file can be added only once, also after `--again`: a line that this
+file already stored or listed with the same values is not listed a second time.
+**[Builder]**
+
+Two cases kv cannot see: **[Builder]**
+
+- Two real, equal purchases on one day, each alone in a different file. Only one
+  is stored. The user finds the other one with `kv matched list`.
+- One purchase whose date, amount, or description the company changed between two
+  downloads. Both are stored. The user leaves one out of totals. This is looked at
+  again with the first card plugin (M5).
+
+**Same file again.** Two files are the same when the plugin, the bytes (SHA-256),
+and what the plugin takes from the file name (`SourcePeriod`, `Coverage`, account
+refs) are equal. The bytes alone are not enough: months without transactions are
+files with only a header, and equal for every month. When the same file comes
+again, kv says so and imports nothing. The user can still read it again with `kv
+import --again <file>`, for example after a plugin was fixed: missing rows are
+added by the rules above. Rows that were stored with wrong values stay, and the
+user leaves them out of totals. v1 has no command to undo an import. **[Decided]**
+
+**All or nothing.** If one row cannot be read, or an account is not in `kv.json`,
+nothing from that file is stored and the file does not count as imported. The
+report names the line and the reason, without values. After the cause is fixed,
+the user imports the same file again. Other files are not affected. **[Decided]**
+
+**Inbox and archive.** **[Builder]** kv reads a file once and uses those bytes for
+the hash, the import, and the archive copy (`raw/<sha256>/<file name>`; plugins
+need the name). The copy is written before the database commit. A file leaves the
+inbox only when the same file (as defined above) is committed as imported and is
+in the archive. To remove it, kv first moves it aside, inside the data folder, and
+checks its hash again. A file that was replaced in the meantime goes back to the
+inbox. **A file is never renamed**, because plugins read the period from the name:
+files are moved aside into a numbered folder each, and if the name is taken in the
+inbox, the file stays there and the next run imports it from there. The report
+names files that wait there. If kv stops halfway, the next run looks at files left
+aside first, sees which of them are already imported, adds no rows for these, and
+finishes the removal. kv never moves or deletes files outside its data folder.
+
+**Account refs stay fixed once used.** After an import has used a ref, kv refuses
+a `kv.json` that removes it or points it to another account: the same rows would
+come in again under the new account. **[Builder]**
 
 `identity_key` is stored for every row, also for rows with an `ExternalID`.
 Those rows do not use it to find duplicates, but section 6.9 does.
@@ -423,6 +493,16 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     computed `cutover_date`, and the SHA-256 of the ME file for that period.
     If any of these changes (for example the ME period rule in `kv.json`), the
     confirmation no longer counts and the import asks again.
+  - The ME file of that period is the one in the inbox, or else the one that was
+    imported last for that period. If there is none, kv refuses to confirm.
+  - **The cutover cannot be before ME rows that are already stored.** ME files can
+    be imported while no cutover is set. `kv migrate confirm` checks every stored
+    `mf_me` row: its `source_period` is not after the label, and its date is
+    inside that period by the **current** ME period rule (which may have changed
+    since the import). If not, it refuses: the new source would bring the same
+    transactions again. The user then corrects the rule, chooses a later label,
+    or starts again from an empty database. So a first try is best done in a
+    separate data folder.
   - **The cutover is locked after first use.** Once any import that applied
     the cutover has been committed, kv refuses to start with a different
     cutover label, ME period rule, or `cutover_date`, and `kv migrate confirm`
@@ -436,8 +516,27 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     early). A later time is not proof, because copying a file changes it.
 - **No gap on the new side.** For each account with ME history, the import
   report warns when the new source's first row (or the plugin's `Coverage`
-  start) is after `cutover_date`, so the user can download an earlier file. It is applied
-  **at import time**, with the same date for both sides:
+  start) is after `cutover_date`, so the user can download an earlier file. It
+  warns with every import for that account while a day from `cutover_date` to the
+  last covered day is missing.
+  - Only the `Coverage` of the files says which days are covered. Rows that the
+    cutover skips change nothing in this.
+  - Without `Coverage`, a day with no purchase looks the same as a missing day. If
+    no file of the account has it, kv only warns about the days from
+    `cutover_date` to the first file that reaches it or starts later, and says
+    that it cannot check the rest. Such a file never closes a gap between files
+    with `Coverage`.
+- **One rule that always holds.** In an ME account, every row from `mf_me` is
+  dated before `cutover_date`, and every row from another source on or after it.
+  Without a confirmed cutover, an ME account has rows from `mf_me` only. kv
+  checks this over all stored rows of every ME account, inside the same database
+  transaction, whenever rows, account refs, or the cutover change: for every
+  import, `kv matched add`, `kv migrate confirm`, and when a changed `kv.json` is
+  taken over at the start of a command. If the rule does not hold, nothing is
+  stored, the old refs stay, and the command stops. So it does not matter in which
+  order files, settings, and the cutover were changed.
+- **How the cutover is applied.** At import time, with the same date for both
+  sides:
   - `mf_me` rows with `source_period` after the cutover label are skipped.
   - For any other plugin, rows of an **ME account** that are dated before
     `cutover_date` are skipped.
@@ -453,15 +552,17 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   - Every skipped row is counted in the import report, never silent.
   When the cutover is decided is the user's choice; the app does not assume one.
 - **Verify.** `kv verify mf_me <folder>` compares the database with the export
-  files, grouped by `source_period`, for every ME period up to the cutover:
-  number of rows, sum of included income, sum of included spending, number of
-  transfers, and for asset history the total of each asset class on each date.
-  It uses only values that nobody can change after the import (`amount`,
-  `source_in_totals`, `source_is_transfer`, `source_period`). So a user who
+  files, for every ME period up to the cutover. For each `source_period`, both
+  sides must have exactly the same rows: ID, date, account, amount,
+  `source_in_totals`, and `source_is_transfer`, compared row by row and not only
+  as sums, so two errors cannot cancel out. For asset history, the total of each
+  asset class on each date must be the same.
+  It uses only values that nobody can change after the import. So a user who
   leaves a row out of totals, or a rule that marks a transfer, never makes a
   correct migration fail.
-  Pass = every number matches exactly. The output contains only pass/fail per period and the names of the
-  checks that failed, so it can be shared without showing data.
+  The output contains only pass/fail per period and the kinds of difference
+  (missing, extra, changed) with their number, so it can be shared without
+  showing data.
 
 ### 6.8 Learning from a corrected category
 
@@ -499,13 +600,8 @@ reason: **[Decided]** (the three reasons and the exception) + **[Builder]**
 - `check.from` defaults to `cutover_date`. Without a migration there is no
   default: the user sets the date in `kv.json`, and `kv config check` asks for
   it. It never depends on when or in which order files were imported.
-- **Held rows** (6.4) are not stored transactions, so they are not in this list,
-  and a second real purchase could be hidden there. So the page also shows the
-  held rows that nobody has decided yet, as possible purchases, and V6 can list
-  them. The decision stays in the CLI (`kv held`). Weekly downloads overlap and
-  hold back many rows, so there are two numbers: "probably the same" (the date is
-  inside the `Coverage` of both files) and "please check" (all others). The first
-  is a guess, not a decision: both stay visible until the user decides.
+- Rows that were not added because an equal row is stored (6.4) are not in this
+  list. V6 can show them.
 - Reasons are calculated from the stored rows, so the order of imports does not
   matter. "Checked" is stored and never removed by an import.
 - Checking a row, changing its category, and leaving it out of totals are three
@@ -615,7 +711,7 @@ period function reads it from there. Holidays are not computed by rule.
   commands: `import --inbox`, `share show`, `share answer`, `status`, and
   `config check`. Nothing else exists there, also commands added later, until
   this list names it. So an agent can suggest a category, but only a person can
-  accept it, set one by hand, create a rule, decide on held rows, enter a
+  accept it, set one by hand, create a rule, add a matched row, enter a
   balance, or see the web key. **[Builder]**
 - **How an agent is kept in agent mode.** **[Builder]**
   - All commands outside `kv agent` are for a person. They refuse to run without
@@ -642,7 +738,7 @@ Two places, with one clear owner each:
 | Where | What | Changed by |
 |---|---|---|
 | `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, `check.large_amount` and `check.from`, `web.public_url`, migration cutover and ME period rule, AI allowlist and share exclude patterns | The user edits the file. The app **never writes it**. |
-| Database | Everything that happens during use: hand-set and learned categories, rules, "checked" marks, rows left out of totals, balances, FX rates, "no debt" marks, accepted AI answers, held-row decisions | `kv` commands, and the three web actions in section 10 |
+| Database | Everything that happens during use: hand-set and learned categories, rules, "checked" marks, rows left out of totals, balances, FX rates, "no debt" marks, accepted AI answers, matched rows that were added | `kv` commands, and the three web actions in section 10 |
 
 - JSON needs no new library. `kv config check` validates the file; the app
   refuses to start with an invalid config. Changes are applied on the next run.
@@ -728,9 +824,9 @@ Because the web can now write **[Builder]**:
 ## 11. CLI (sketch)
 
 ```
-kv import [--plugin <id>] <file>... [--dry-run]   # person only
+kv import [--plugin <id>] [--again] <file>... [--dry-run]   # person only
 kv import --inbox [--dry-run]                     # all files in the inbox folder
-kv held list | keep <batch>:<line>... | drop <batch>:<line>...
+kv matched list [<batch>] | add <batch>:<line>   # rows not added (6.4)
 kv review                     # uncategorized rows
 kv share prepare               # person only: preview, edit, approve (section 8)
 kv share show <run>            # approved items only, as JSON
@@ -769,12 +865,12 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
-| Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
-| Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
+| Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; cutover before stored ME rows refused, also when only the ME period rule changed; an account that becomes an ME account when it already has rows from a new source; two errors in one period that cancel out in the sum make verify fail; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date`, repeated until every missing day is covered; not ended by a file that ends before `cutover_date` |
+| Duplicates | same file twice (told, nothing added), also with `--again`; two header-only files for different periods are two files; after `--again`, a matched row is not listed or added twice; a plugin fixed in between, then `--again` adds only the missing rows; overlapping files, in every order and repeated, give the same rows; two equal purchases in one file, and in two files (one stored, the other added with `kv matched add`, once only); a row left out of totals does not come back; a known `ExternalID` with the same and with changed contents, and equal rows without an ID but with other source flags (reported, first one stays, in both orders of the files); same amount in different currencies is not a duplicate; one unreadable row or unknown account stores nothing, and the same file goes in after the fix |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or one without a value (net worth empty, account named), also when its `opened_at` is not set and another liability has a value; closed account (zero); no-debt mark: means zero with and without liability accounts, loses to an entered value, does not count for an account with a row on or before the date, still counts when the first row is dated later; charges since the last unpaid total are shown and do not change net worth |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
-| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; held rows shown in two numbers until decided; transfers; same result for any import order; a checked row stays checked after another import |
+| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; same result for any import order; a checked row stays checked after another import |
 | Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written category rule; a row that matches a learned rule and a transfer rule gets both |
 | Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
 | AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: `kv agent` refuses every command that is not on the list; person commands, including `kv web-key show`, refuse to run without a terminal; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
