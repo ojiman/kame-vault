@@ -295,6 +295,10 @@ Two different checks, with two different jobs:
 2. **Same transaction in another file** (for example, two downloads with
    overlapping dates).
    - If the source has an `ExternalID`, unique key `(plugin_id, external_id)`.
+     A row with a known ID is certainly the same transaction, so it is not held.
+     The report counts it as "already stored", or as "different from what is
+     stored" with its line number when its contents have changed. If one file has
+     the same ID twice with different contents, the file is refused.
    - Otherwise `identity_key = hash(account, date, currency, amount,
      normalized description)`. For each key, the import counts `k` rows in the new file
      and `m` rows already stored for the same account. It inserts `k − m`
@@ -308,6 +312,12 @@ Two different checks, with two different jobs:
      again, and `<batch>:<line>` is exact even when one import had several
      files. This covers the rare case of two real, identical purchases that
      arrive in two different files.
+
+**An import never changes a stored row.** Differences are only reported. This
+also applies to migrated asset totals (one value per date and asset class).
+
+**Inbox.** A file leaves the inbox only when it was imported and an identical
+copy is in the archive. kv never moves or deletes files outside its data folder.
 
 `identity_key` is stored for every row, also for rows with an `ExternalID`.
 Those rows do not use it to find duplicates, but section 6.9 does.
@@ -423,6 +433,14 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     computed `cutover_date`, and the SHA-256 of the ME file for that period.
     If any of these changes (for example the ME period rule in `kv.json`), the
     confirmation no longer counts and the import asks again.
+  - The ME file of that period is the one in the inbox, or else the one that was
+    imported last for that period. If there is none, kv refuses to confirm.
+  - **The cutover cannot be before ME rows that are already stored.** ME files can
+    be imported while no cutover is set. If the database has `mf_me` rows with a
+    `source_period` after the label, `kv migrate confirm` refuses: the new
+    source would bring the same transactions again. The user then chooses a
+    later label, or starts again from an empty database. So a first try is best
+    done in a separate data folder.
   - **The cutover is locked after first use.** Once any import that applied
     the cutover has been committed, kv refuses to start with a different
     cutover label, ME period rule, or `cutover_date`, and `kv migrate confirm`
@@ -436,8 +454,10 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     early). A later time is not proof, because copying a file changes it.
 - **No gap on the new side.** For each account with ME history, the import
   report warns when the new source's first row (or the plugin's `Coverage`
-  start) is after `cutover_date`, so the user can download an earlier file. It is applied
-  **at import time**, with the same date for both sides:
+  start) is after `cutover_date`, so the user can download an earlier file. It
+  warns only while no row from a new source is stored for that account.
+- **How the cutover is applied.** At import time, with the same date for both
+  sides:
   - `mf_me` rows with `source_period` after the cutover label are skipped.
   - For any other plugin, rows of an **ME account** that are dated before
     `cutover_date` are skipped.
@@ -769,8 +789,8 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Period function | table above + the `start_day = 1`, `next_business_day` example + every weekend and holiday case from 2014 to the last calendar year, for each shift mode; labels are continuous (no gap, no overlap) |
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
-| Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
-| Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
+| Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; cutover before stored ME rows refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
+| Duplicates | same file twice; overlapping files; a known `ExternalID` with the same and with changed contents (stored row unchanged); identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or one without a value (net worth empty, account named), also when its `opened_at` is not set and another liability has a value; closed account (zero); no-debt mark: means zero with and without liability accounts, loses to an entered value, does not count for an account with a row on or before the date, still counts when the first row is dated later; charges since the last unpaid total are shown and do not change net worth |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
