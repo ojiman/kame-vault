@@ -29,18 +29,22 @@ func MEFiles(folder string) ([]store.MEFile, error) {
 			continue
 		}
 		path := filepath.Join(folder, e.Name())
-		f, err := read(path)
+		head, err := readHead(path)
+		if err == nil && !mfme.LooksLikeExport(e.Name(), head) {
+			continue
+		}
+		if err == nil && !e.Type().IsRegular() {
+			return nil, fmt.Errorf("%s: %s", e.Name(), isLink)
+		}
+		var f file
+		if err == nil {
+			f, err = read(path)
+		}
 		if err != nil {
 			if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 				continue // the user or another kv took it away
 			}
 			return nil, fmt.Errorf("%s cannot be read", e.Name())
-		}
-		if !mfme.LooksLikeExport(f.name, f.data[:min(len(f.data), headSize)]) {
-			continue
-		}
-		if !e.Type().IsRegular() {
-			return nil, fmt.Errorf("%s: %s", f.name, isLink)
 		}
 		if !mfme.New().Detect(f.name, f.data[:min(len(f.data), headSize)]) {
 			return nil, fmt.Errorf("%s looks like an ME file, but its name or its first line is different", f.name)

@@ -223,7 +223,7 @@ real card plugin comes in M5.
     replaced by one with another ID and the same amount.
   - *Verify output*: no amount, description, account name, or path in it.
 - [x] **Task 5: Cutover, confirm, verify.** As in §6.7.
-- [ ] **Task 6: Setup guide.** `docs/setup.md` (written; the owner's trial is open): example `kv.json`, a trial run in a
+- [x] **Task 6: Setup guide.** `docs/setup.md` (the owner's trial passed: `kv verify` was `ok` for everything): example `kv.json`, a trial run in a
   throwaway data folder, and the real migration. Then the owner runs the trial
   with their own export.
 

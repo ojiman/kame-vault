@@ -2,8 +2,10 @@
 
 How to move from Money Forward ME (ME) to kame-vault. All names here are made up.
 
-**Your data folder must be outside this repository**, and AI agents must not read
-it. The only thing to show an agent are the result lines of `kv verify`, for example
+**Your data must be outside this repository**, and AI agents must not read it. Put
+everything under `~/kame-vault-data`, also the trial and the files from ME: the
+settings of this repository keep Claude Code out of that folder, and out of no other.
+Run the commands in your own terminal, not through an agent. The only thing to show an agent are the result lines of `kv verify`, for example
 `2026-11: ok`. Messages that start with `kv:` can have names of files, accounts, or
 folders, so read them yourself.
 
@@ -21,8 +23,8 @@ Use a folder that you can throw away. The migration cannot be changed after the
 first import that used it, so the first try should not be the real one.
 
 ```
-export KV_DATA_DIR=~/kv-trial
-mkdir -p -m 700 $KV_DATA_DIR/inbox
+export KV_DATA_DIR=~/kame-vault-data/trial
+mkdir -p -m 700 ~/kame-vault-data ~/kame-vault-data/me-export $KV_DATA_DIR $KV_DATA_DIR/inbox
 ```
 
 Write `$KV_DATA_DIR/kv.json`:
@@ -57,23 +59,48 @@ Write `$KV_DATA_DIR/kv.json`:
 With this example, ME counts up to 24 November 2026, and the files from your bank
 and card count from 25 November.
 
+To see first if everything comes in, leave `cutover` out. Then the trial compares
+all months, and `kv migrate confirm` is not needed.
+
 Check the file with `kv config check`.
 
 ## 3. Import the ME files
 
 1. Export every month from ME, and the asset history. **Export the month of the
    cutover after its last day**, or its last purchases are missing.
-2. Copy the files to `$KV_DATA_DIR/inbox`. Keep their names (`mf_cf_2026-11.csv`).
-   kv moves them away, so keep the originals in another folder.
-3. Confirm that the last month is complete, import, and compare:
+   Put the files in `~/kame-vault-data/me-export`, and keep their names
+   (`mf_cf_2026-11.csv`). Count them: kv cannot know that you forgot a month.
+2. Copy them to the inbox. kv moves them away from there; the originals stay for
+   `kv verify`. `-p` keeps the time of the file, which kv needs to notice an export
+   that is too early:
+
+```
+cp -p ~/kame-vault-data/me-export/mf_*.csv $KV_DATA_DIR/inbox/
+```
+
+3. Confirm that the last month is complete (not needed without `cutover`). Then see
+   what is missing in `kv.json`. Nothing is imported. Repeat until nothing is
+   `REFUSED`:
 
 ```
 kv migrate confirm
-kv import --inbox
-kv verify mf_me ~/Downloads/me-export
+kv import --inbox --dry-run
 ```
 
-The last line needs the folder with your originals.
+   With many files, this lists each missing account once (macOS). Without `LC_ALL=C`,
+   `sort -u` can drop Japanese names:
+
+```
+script -q /dev/null kv import --inbox --dry-run | grep 'not in kv.json' | sed 's/.*: \[//' | grep -o '"[^"]*"' | LC_ALL=C sort -u
+```
+
+4. Import and compare. `kv verify` needs a terminal, so do not send its output
+   through a pipe:
+
+```
+kv import --inbox
+kv verify mf_me ~/kame-vault-data/me-export
+```
 
 `kv verify` has to say `ok` for every month and for the asset history. If not, it
 says how many rows are missing, extra, or changed.
@@ -90,7 +117,7 @@ A refused file stays in the inbox, and nothing of it is stored.
 
 ## 4. Do it for real
 
-Do the same with your real data folder, for example `~/kame-vault-data`, and an
+Do the same with your real data folder, for example `~/kame-vault-data/main`, and an
 empty database. Copy `kv.json` from the trial. Then delete the trial folder: it has
 your real data too.
 

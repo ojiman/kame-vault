@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -233,6 +234,31 @@ func TestLinkInTheInbox(t *testing.T) {
 	}
 	if _, err := os.Stat(real); err != nil {
 		t.Errorf("the file behind the link: %v", err)
+	}
+}
+
+// A link is refused without reading all of the file behind it, whatever its name is.
+func TestLinkToALargeFile(t *testing.T) {
+	const size = 256 << 20
+	large := put(t, t.TempDir(), "large", header)
+	if err := os.Truncate(large, size); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{november, "other.csv"} {
+		folder := t.TempDir()
+		if err := os.Symlink(large, filepath.Join(folder, name)); err != nil {
+			t.Fatal(err)
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := importer.MEFiles(folder)
+		runtime.ReadMemStats(&after)
+		if err == nil || !strings.Contains(err.Error(), "link") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if used := after.TotalAlloc - before.TotalAlloc; used > size/8 {
+			t.Errorf("%s: %d bytes of memory", name, used)
+		}
 	}
 }
 

@@ -102,19 +102,33 @@ func (f file) sha256() string {
 }
 
 func read(path string) (file, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return file{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return file{}, errors.New("not a file")
-	}
-	f, err := os.Open(path)
+	f, err := openFile(path)
 	if err != nil {
 		return file{}, err
 	}
 	defer f.Close()
 	return readFrom(f)
+}
+
+// readHead reads only what a plugin needs to recognize a file.
+func readHead(path string) ([]byte, error) {
+	f, err := openFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, headSize))
+}
+
+func openFile(path string) (*os.File, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a file")
+	}
+	return os.Open(path)
 }
 
 // readFrom takes the time and the contents from the open file. By its name, the
