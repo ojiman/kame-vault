@@ -308,11 +308,24 @@ func (w *world) mustLoad(files ...file) {
 	}
 }
 
-func (w *world) inbox() []importer.FileReport {
+// inbox imports the inbox. There has to be one report for each of these files.
+func (w *world) inbox(files ...file) []importer.FileReport {
 	w.t.Helper()
 	reports, err := importer.Inbox(w.store, w.options)
 	if err != nil {
 		w.t.Fatalf("inbox: %v", err)
+	}
+	var got, want []string
+	for _, r := range reports {
+		got = append(got, r.File)
+	}
+	for _, f := range files {
+		want = append(want, f.name)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		w.t.Fatalf("reports for %q, want %q", got, want)
 	}
 	return reports
 }
@@ -365,6 +378,25 @@ func (w *world) wantRows(want ...string) {
 	w.t.Helper()
 	if got := w.rows(); !slices.Equal(got, want) {
 		w.t.Errorf("stored rows:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+// wantSources checks that the ME accounts have rows from ME up to 24 November,
+// and from the card company after that. The rows look the same in both.
+func (w *world) wantSources() {
+	w.t.Helper()
+	txs, err := w.store.Transactions()
+	if err != nil {
+		w.t.Fatalf("transactions: %v", err)
+	}
+	for _, tx := range txs {
+		want := "test_card"
+		if tx.Date.Before(day("2026-11-25")) {
+			want = "mf_me"
+		}
+		if tx.Account != "card_b" && tx.PluginID != want {
+			w.t.Errorf("the row of %s in %s is from %s, want %s", tx.Date, tx.Account, tx.PluginID, want)
+		}
 	}
 }
 

@@ -25,6 +25,7 @@ func TestMigrationInAnyOrder(t *testing.T) {
 				w.mustLoad(files[i])
 			}
 			w.wantRows(migrated...)
+			w.wantSources()
 		})
 	}
 }
@@ -34,9 +35,10 @@ func TestMigrationInAnyOrder(t *testing.T) {
 func TestMigrationFromTheInbox(t *testing.T) {
 	for _, name := range []string{"a_card.csv", "z_card.csv"} {
 		w := newWorld(t, with("2026-11"))
-		w.putInInbox(october, november, december, file{name, newCard.text})
+		files := []file{october, november, december, {name, newCard.text}}
+		w.putInInbox(files...)
 		w.confirm()
-		for _, r := range w.inbox() {
+		for _, r := range w.inbox(files...) {
 			switch r.File {
 			case october.name:
 				want(t, r, 1, 0, 0, 0)
@@ -49,6 +51,7 @@ func TestMigrationFromTheInbox(t *testing.T) {
 			}
 		}
 		w.wantRows(migrated...)
+		w.wantSources()
 	}
 }
 
@@ -72,6 +75,38 @@ func TestConfirm(t *testing.T) {
 	w.putInInbox(november)
 	if _, err := migrate.Confirm(w.store); err == nil {
 		t.Error("confirmed without a cutover in kv.json")
+	}
+}
+
+// The user exported November twice. The first file lacks the last purchase. Both
+// have the same name, so only the import shows which one was confirmed.
+func TestConfirmWhichFile(t *testing.T) {
+	first := meFile("2026-11", novemberRows()[0], novemberRows()[2])
+	for name, c := range map[string]struct {
+		imported         []file
+		inInbox          []file
+		confirmed, other file
+	}{
+		"the last import":                       {[]file{first, november}, nil, november, first},
+		"the last import, not the longest file": {[]file{november, first}, nil, first, november},
+		"the inbox before an import":            {[]file{first}, []file{november}, november, first},
+		"the inbox, not the longest file":       {[]file{november}, []file{first}, first, november},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, with(""))
+			w.mustLoad(c.imported...)
+			w.mustReopen(with("2026-11"))
+			w.putInInbox(c.inInbox...)
+			w.confirm()
+			w.options.Again = true // some of them are imported already
+			wantRefused(t, w.load(c.other), "kv migrate confirm")
+			if r := w.load(c.confirmed); r.Status != importer.Imported {
+				t.Errorf("the confirmed file: status %d, reason %q", r.Status, r.Reason)
+			}
+			w.mustLoad(newCard)
+			w.wantRows(migrated[0], migrated[2], migrated[3], migrated[4], migrated[5])
+			w.wantSources()
+		})
 	}
 }
 
@@ -112,7 +147,7 @@ func TestExportedTooEarly(t *testing.T) {
 	// The same if the early file is already imported.
 	w = newWorld(t, with(""))
 	w.writeAt(filepath.Join(w.dir, "inbox"), november, early)
-	w.inbox()
+	w.inbox(november)
 	w.mustReopen(with("2026-11"))
 	if _, err := migrate.Confirm(w.store); err == nil {
 		t.Error("confirmed with an imported file from 20 November")
@@ -124,19 +159,16 @@ func TestExportedTooEarly(t *testing.T) {
 func TestCutoverWithoutConfirmation(t *testing.T) {
 	w := newWorld(t, with("2026-11"))
 	w.putInInbox(october, november, newCard)
-	reports := w.inbox()
-	if len(reports) != 3 {
-		t.Fatalf("%d reports, want 3", len(reports))
-	}
-	for _, r := range reports {
+	for _, r := range w.inbox(october, november, newCard) {
 		wantRefused(t, r, "kv migrate confirm")
 	}
 	w.wantRows()
 	want(t, w.load(cardFile("card_b.csv", "", "CARD-B,2026-11-01,-700,OTHER CARD")), 1, 0, 0, 0) // not in ME
 
 	w.confirm()
-	w.inbox()
+	w.inbox(october, november, newCard)
 	w.wantRows(append(migrated[:len(migrated):len(migrated)], "card_b 2026-11-01 -700 OTHER CARD")...)
+	w.wantSources()
 }
 
 // While no cutover is set, ME files go in as they are, for a first look. A card
@@ -151,6 +183,16 @@ func TestNoCutoverYet(t *testing.T) {
 	mixed := cardFile("card.csv", "", "CARD-B,2026-11-01,-700,OTHER CARD", "CARD-A,2026-11-28,-5000,DEC BOOKS")
 	wantRefused(t, w.load(mixed), "cutover")
 	w.wantRows(before...)
+
+	// The refused file is not remembered: it goes in once the cutover is confirmed.
+	w = newWorld(t, with(""))
+	w.mustLoad(november)
+	wantRefused(t, w.load(mixed), "cutover")
+	w.mustReopen(with("2026-11"))
+	w.confirm()
+	want(t, w.load(mixed), 2, 0, 0, 0)
+	w.wantRows("bank 2026-11-10 9000 NOV SALARY", "card_a 2026-10-23 -2000 NOV FIRST", "card_a 2026-11-24 -3000 NOV LAST",
+		"card_a 2026-11-28 -5000 DEC BOOKS", "card_b 2026-11-01 -700 OTHER CARD")
 }
 
 // What the user confirmed has changed: kv asks again.
@@ -169,7 +211,7 @@ func TestConfirmationIsNoLongerValid(t *testing.T) {
 			w.confirm()
 			change(w)
 			wantRefused(t, w.load(newCard), "kv migrate confirm")
-			for _, r := range w.inbox() {
+			for _, r := range w.inbox(october, november) { // the other file has the same name
 				wantRefused(t, r, "kv migrate confirm")
 			}
 			w.wantRows()
@@ -179,27 +221,40 @@ func TestConfirmationIsNoLongerValid(t *testing.T) {
 
 // Once a file went in with the cutover, the cutover stays. Rows that are stored
 // were chosen by the old day, so another day could count purchases twice.
+// One file is enough, from either side, also if the cutover skipped all its rows.
 func TestCutoverIsLockedAfterUse(t *testing.T) {
+	otherRule := with("2026-11")
+	otherRule.startDay = 20
+	for name, first := range map[string]file{
+		"an ME file": november, "an earlier ME file": october, "an ME file after the cutover": december, "a card file": newCard,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, with("2026-11"))
+			w.putInInbox(november)
+			w.confirm()
+			w.mustLoad(first)
+			before := w.rows()
+			for name, o := range map[string]settings{
+				"earlier": with("2026-10"), "later": with("2026-12"), "none": with(""), "other ME period rule": otherRule,
+			} {
+				if err := w.reopen(o); err == nil {
+					t.Errorf("%s: kv started with a changed cutover", name)
+				}
+				w.mustReopen(with("2026-11"))
+				w.wantRows(before...)
+			}
+		})
+	}
+}
+
+// The user edited a row in ME and exported the cutover month again. That is
+// another file, so kv asks again, but the cutover itself is the same.
+func TestCutoverMonthExportedAgain(t *testing.T) {
 	w := newWorld(t, with("2026-11"))
 	w.putInInbox(november)
 	w.confirm()
 	w.mustLoad(november, newCard)
 	before := w.rows()
-
-	otherRule := with("2026-11")
-	otherRule.startDay = 20
-	for name, o := range map[string]settings{
-		"earlier": with("2026-10"), "later": with("2026-12"), "none": with(""), "other ME period rule": otherRule,
-	} {
-		if err := w.reopen(o); err == nil {
-			t.Errorf("%s: kv started with a changed cutover", name)
-		}
-		w.mustReopen(with("2026-11"))
-		w.wantRows(before...)
-	}
-
-	// The user edited a row in ME and exported the month again. That is another
-	// file, so kv asks again, but the cutover itself is the same.
 	rows := novemberRows()
 	rows[0].yen = -2222
 	again := meFile("2026-11", rows...)
@@ -210,17 +265,21 @@ func TestCutoverIsLockedAfterUse(t *testing.T) {
 	w.wantRows(before...)
 }
 
-// ME rows that are stored already do not fit the new cutover: the card file would
-// bring the same purchases again. kv refuses to confirm it.
+// ME rows that are stored already do not fit the new cutover, or the ME periods
+// that it is calculated from. The card file could bring the same purchases again,
+// so kv refuses to confirm it.
 func TestCutoverBeforeStoredRows(t *testing.T) {
 	startsOn20 := with("2026-11")
 	startsOn20.startDay, startsOn20.shift = 20, "none" // 2026-11 now ends on 19 November
+	noShift := with("2026-11")
+	noShift.shift = "none" // 2026-11 starts on 25 October, after a stored row; the cutover date is the same
 	for name, c := range map[string]struct {
 		files []file
 		o     settings
 	}{
-		"a later period is stored":  {[]file{october, november}, with("2026-10")},
-		"only the ME rule is other": {[]file{october, november}, startsOn20},
+		"a later period is stored":     {[]file{october, november}, with("2026-10")},
+		"other ME rule, row too late":  {[]file{october, november}, startsOn20},
+		"other ME rule, row too early": {[]file{october, november}, noShift},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t, with(""))
@@ -238,6 +297,7 @@ func TestCutoverBeforeStoredRows(t *testing.T) {
 			w.confirm()
 			w.mustLoad(newCard)
 			w.wantRows(migrated...)
+			w.wantSources()
 		})
 	}
 }
@@ -308,6 +368,8 @@ func TestRowOutsideItsMEPeriod(t *testing.T) {
 	w.mustReopen(unknown)
 	wantRefused(t, w.load(november), "me_period")
 	w.wantRows()
+	w.mustReopen(with(""))
+	want(t, w.load(november), 3, 0, 0, 0)
 }
 
 // The label from ME stays, whatever the user does with the periods in kv.

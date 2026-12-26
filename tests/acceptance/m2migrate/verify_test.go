@@ -142,6 +142,12 @@ func TestVerifyFindsDifferences(t *testing.T) {
 	if r := w.verify(october, november)[""]; r.Same() {
 		t.Error("no asset history in the folder, but no difference")
 	}
+
+	// One class on a day after the cutover. The asset history has no other source.
+	otherFund := assetFile(assets{"2026-10-31", 1000, 500}, assets{"2026-11-30", 1100, 601})
+	if r := w.verify(october, november, otherFund)[""]; r.Changed != 1 || r.Missing != 0 || r.Extra != 0 {
+		t.Errorf("one other fund total: %+v, want 1 changed", r)
+	}
 }
 
 // Two empty sides are equal, but that proves nothing.
@@ -195,8 +201,11 @@ func TestAssetHistoryWithoutConfirmation(t *testing.T) {
 // Both commands are for a person. Verify says only how many rows differ, so the
 // user can show the output to others.
 func TestMigrationCommands(t *testing.T) {
-	secret := meFile("2026-11", meRow{date: "2026-11-01", yen: -98765, text: "SECRET SHOP", id: "s1"})
-	edited := meFile("2026-11", meRow{date: "2026-11-01", yen: -87654, text: "SECRET SHOP", id: "s1"})
+	row := func(id string, yen int) meRow {
+		return meRow{date: "2026-11-01", yen: yen, text: "SECRET SHOP", id: id}
+	}
+	secret := meFile("2026-11", row("s1", -98765), row("s2", -98765), row("s3", -98765), row("s4", -98765))
+	edited := meFile("2026-11", row("s1", -87654), row("s5", -87654), row("s6", -87654))
 	w := newWorld(t, with("2026-11"))
 	kv := func(terminal bool, args ...string) (int, string) {
 		var out bytes.Buffer
@@ -227,6 +236,11 @@ func TestMigrationCommands(t *testing.T) {
 	code, out = kv(true, "verify", "mf_me", bad)
 	if code == 0 || !strings.Contains(out, "2026-11") {
 		t.Errorf("kv verify with a difference: exit code %d: %s", code, out)
+	}
+	for _, difference := range []string{"2 missing", "3 extra", "1 changed"} {
+		if !strings.Contains(out, difference) {
+			t.Errorf("kv verify does not say %q: %s", difference, out)
+		}
 	}
 	for _, private := range []string{"98765", "98,765", "87654", "87,654", "SECRET", "Example Card", "card_a", "2026-11-01", bad} {
 		if strings.Contains(out, private) {

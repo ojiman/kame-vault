@@ -24,12 +24,15 @@ func silent(dates ...string) file {
 	return cardFile("card_"+dates[0]+".csv", "", lines...)
 }
 
+// wantGaps checks the gaps of a report, in any order.
 func wantGaps(t *testing.T, r importer.FileReport, want ...string) {
 	t.Helper()
 	var got []string
 	for _, g := range r.Gaps {
 		got = append(got, fmt.Sprintf("%s %s to %s", g.Account, g.Days.From, g.Days.To))
 	}
+	slices.Sort(got)
+	slices.Sort(want)
 	if r.Status == importer.Refused || !slices.Equal(got, want) {
 		t.Errorf("%s: gaps %q, want %q (reason: %s)", r.File, got, want, r.Reason)
 	}
