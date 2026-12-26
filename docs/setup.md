@@ -3,8 +3,9 @@
 How to move from Money Forward ME (ME) to kame-vault. All names here are made up.
 
 **Your data must be outside this repository**, and AI agents must not read it. Put
-everything under `~/kame-vault-data`, also the trial and the files from ME: the
-settings of this repository keep Claude Code out of that folder, and out of no other.
+everything under `~/kame-vault-data`, also the trial and the files from ME. For that
+folder only, the settings of this repository block the file tools and the sandboxed
+commands of Claude Code. They do not stop other agents, or commands outside the sandbox.
 Run the commands in your own terminal, not through an agent. The only thing to show an agent are the result lines of `kv verify`, for example
 `2026-11: ok`. Messages that start with `kv:` can have names of files, accounts, or
 folders, so read them yourself.
@@ -88,10 +89,10 @@ kv import --inbox --dry-run
 ```
 
    With many files, this lists each missing account once (macOS). Without `LC_ALL=C`,
-   `sort -u` can drop Japanese names:
+   `sort -u` can drop Japanese names. Copy each name with its quotes into `ref`:
 
 ```
-script -q /dev/null kv import --inbox --dry-run | grep 'not in kv.json' | sed 's/.*: \[//' | grep -o '"[^"]*"' | LC_ALL=C sort -u
+script -q /dev/null kv import --inbox --dry-run | grep 'not in kv.json' | sed 's/.*: \[//' | grep -oE '"([^"\\]|\\.)*"' | LC_ALL=C sort -u
 ```
 
 4. Import and compare. `kv verify` needs a terminal, so do not send its output
@@ -118,7 +119,9 @@ A refused file stays in the inbox, and nothing of it is stored.
 ## 4. Do it for real
 
 Do the same with your real data folder, for example `~/kame-vault-data/main`, and an
-empty database. Copy `kv.json` from the trial. Then delete the trial folder: it has
+empty database. Copy `kv.json` from the trial. **If the trial had no `cutover`, add it
+now**: without it, kv refuses the files of your bank and card for accounts that are
+also in ME. Follow section 3 again, with `kv migrate confirm`. Then delete the trial folder: it has
 your real data too.
 
 ## 5. After the move

@@ -110,16 +110,6 @@ func read(path string) (file, error) {
 	return readFrom(f)
 }
 
-// readHead reads only what a plugin needs to recognize a file.
-func readHead(path string) ([]byte, error) {
-	f, err := openFile(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, headSize))
-}
-
 func openFile(path string) (*os.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {

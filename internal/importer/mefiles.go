@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -29,22 +30,18 @@ func MEFiles(folder string) ([]store.MEFile, error) {
 			continue
 		}
 		path := filepath.Join(folder, e.Name())
-		head, err := readHead(path)
-		if err == nil && !mfme.LooksLikeExport(e.Name(), head) {
-			continue
-		}
-		if err == nil && !e.Type().IsRegular() {
-			return nil, fmt.Errorf("%s: %s", e.Name(), isLink)
-		}
-		var f file
-		if err == nil {
-			f, err = read(path)
+		f, looksLikeME, err := readME(path, e.Type().IsRegular())
+		if errors.Is(err, errLink) {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
 		if err != nil {
 			if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 				continue // the user or another kv took it away
 			}
 			return nil, fmt.Errorf("%s cannot be read", e.Name())
+		}
+		if !looksLikeME {
+			continue
 		}
 		if !mfme.New().Detect(f.name, f.data[:min(len(f.data), headSize)]) {
 			return nil, fmt.Errorf("%s looks like an ME file, but its name or its first line is different", f.name)
@@ -56,6 +53,31 @@ func MEFiles(folder string) ([]store.MEFile, error) {
 		files = append(files, store.MEFile{Name: f.name, SHA256: f.sha256(), Time: f.time, Result: result})
 	}
 	return files, nil
+}
+
+var errLink = errors.New(isLink)
+
+// readME reads a file only if its start looks like an ME file, and never all of
+// what is behind a link. The file stays open in between, so that both parts come
+// from the same one.
+func readME(path string, regular bool) (f file, looksLikeME bool, err error) {
+	h, err := openFile(path)
+	if err != nil {
+		return file{}, false, err
+	}
+	defer h.Close()
+	head, err := io.ReadAll(io.LimitReader(h, headSize))
+	if err != nil || !mfme.LooksLikeExport(filepath.Base(path), head) {
+		return file{}, false, err
+	}
+	if !regular {
+		return file{}, true, errLink
+	}
+	if _, err := h.Seek(0, io.SeekStart); err != nil {
+		return file{}, true, err
+	}
+	f, err = readFrom(h)
+	return f, true, err
 }
 
 func parseME(f file) (*pluginkit.Result, error) {
