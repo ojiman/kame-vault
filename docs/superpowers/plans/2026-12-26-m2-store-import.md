@@ -23,23 +23,31 @@ stops there until the owner has approved the tests. After that the tests are
 locked: the owner adds the folder to the deny list in `.claude/settings.json`,
 as for M1. The implementation then goes into the same PR.
 
+**Between B and C** `mf_me` files are refused, and so is every file with a row for
+an ME account. So nothing can be stored that the migration would count again.
+B is tested with made-up plugins.
+
 ## Design changes in this PR
 
 Found while planning. Each one closes a gap in the spec.
 
-1. **A cutover cannot be set before ME rows that are already stored** (§6.7).
-   ME files can be imported before a cutover is chosen. If the cutover is then
-   set to an earlier period, the later ME rows are already in the database, and
-   the same purchases would come in again from the card file. `kv migrate confirm`
-   now refuses this.
+1. **One rule for ME accounts, checked on every write** (§6.7): ME rows are before
+   `cutover_date`, rows from new sources on or after it, and without a cutover
+   there are ME rows only. Before, a cutover could be set earlier than ME rows
+   that were already stored, and the same purchases would come in again from the
+   card file. The rule also covers changed settings.
 2. **An import never changes a stored row** (§6.4). When ME is exported again,
    rows have the same ID, sometimes with edited contents. They are counted as
    "already stored", or "different from what is stored", and never held or
    overwritten. The same goes for ME asset totals.
 3. **Which file `kv migrate confirm` means** (§6.7): the one in the inbox, or else
    the one imported last for that period.
-4. **Files leave the inbox** only when an identical copy is archived (§6.4).
-5. **The gap warning appears once** per account, not with every weekly file (§6.7).
+4. **Files leave the inbox** only when their contents are committed and archived;
+   an interrupted run is finished by the next one (§6.4).
+5. **The gap warning stays until a file closes the gap** (§6.7).
+6. **Verify compares row by row**, so errors cannot cancel out (§6.7).
+7. **The same purchase held in two files** is not kept twice by accident (§6.4).
+8. **An account ref that was used cannot be moved** to another account (§6.4).
 
 ## Not in M2
 
@@ -81,7 +89,7 @@ func Load(dataDir string) (*Config, error)
 func Open(dataDir string, cfg *config.Config) (*Store, error)
 func (s *Store) Transactions() ([]Transaction, error)
 func (s *Store) Held() ([]HeldRow, error)
-func (s *Store) Keep(batch int64, line int) error
+func (s *Store) Keep(batch int64, line int, also bool) error
 func (s *Store) Drop(batch int64, line int) error
 
 // internal/importer: one database transaction per file, all or nothing.
@@ -118,6 +126,8 @@ real card plugin comes in M5.
   - *Two identical purchases*: both stored when they are in one file. In two
     files the second is held; `Keep` stores it, `Drop` does not, and neither can
     be done twice.
+  - *One purchase held in two files*: after one is kept, keeping the other is
+    refused without `also`. Two held rows of the same file can both be kept.
   - *Any order*: the same files in every order give the same stored rows.
   - *Not duplicates*: same amount in another currency, account, or date.
   - *Same shop, written differently* only in full-width or half-width letters or
@@ -132,13 +142,25 @@ real card plugin comes in M5.
   - *Dry run*: same report, nothing stored, file stays in the inbox.
   - *Inbox*: an imported file is gone from the inbox and archived byte for byte.
     A refused file stays.
-  - *Period settings changed*: `period` is recalculated, `source_period` is not.
+  - *Interrupted*: with the archive copy written but nothing committed, the next
+    run imports once. With the rows committed but the file still in the inbox, or
+    moved aside, the next run adds nothing and removes the file. A file left
+    aside that was never imported goes back and is imported.
+  - *Replaced during the import*: another file with the same name, written while
+    the plugin reads, is still in the inbox afterwards and is imported next.
+  - *Two at once*: two imports of the same file, and of two overlapping files, at
+    the same time give the same rows as one after the other.
+  - *ME accounts before PR C*: an `mf_me` file, and a file with any row for an ME
+    account, are refused and store nothing.
+  - *Account ref moved or removed after use*: kv refuses to start.
+  - *Period settings changed*: `period` is recalculated.
   - *Foreign money*: stored with `amount_jpy` NULL and counted in the report.
   - *Files are private*: database and archive have mode `0600`.
 - [ ] **Task 2: Config and store.** Schema v1: `accounts`, `account_refs`,
   `import_batches` (with coverage and file time), `transactions` (with
-  `source_*` and `identity_key`), `held_rows`, `asset_class_snapshots`. An
-  account that has rows cannot disappear from `kv.json`. A database from a newer
+  `source_*` and `identity_key`), `held_rows`, `asset_class_snapshots`, and the
+  first date of each account in each file (for the gap warning). An account that
+  has rows cannot disappear from `kv.json`. A database from a newer
   kv is refused.
 - [ ] **Task 3: Import and CLI.** Archive, choose plugin, parse, find duplicates,
   store, report. `kv import`, `kv held`, `kv config check`. Commands for a person
@@ -151,13 +173,20 @@ real card plugin comes in M5.
   - Every case in the "Migration" row of design §13, except the two that need
     M3 or M4 actions (a rule, leaving a row out); for these the test changes the
     stored value directly.
-  - *Cutover before stored ME rows*: refused, nothing changed.
+  - *The rule for ME accounts*: tried from every side, always refused with nothing
+    changed: cutover label before stored ME rows; ME period rule changed so that
+    a stored row falls on or after the cutover; an account that becomes an ME
+    account when it already has rows from a new source; keeping a held row.
+  - *Period settings changed*: `source_period` stays as it is.
+  - *Gap warning*: repeated for a second later file, gone after a file that starts
+    on or before `cutover_date`, also if all its earlier rows are skipped.
   - *Boundary*: the day before `cutover_date` comes only from ME, the day itself
     only from the new file.
   - *ME asset totals*: same value again → already stored; another value →
     different, stored value unchanged, `Verify` fails for that date.
   - *Verify catches it*: one row missing, one extra row, one amount changed, a
-    flag changed, two errors that cancel out in the sum.
+    flag changed, two amounts changed so that the sum stays the same, a row
+    replaced by one with another ID and the same amount.
   - *Verify output*: no amount, description, account name, or path in it.
 - [ ] **Task 5: Cutover, confirm, verify.** As in §6.7.
 - [ ] **Task 6: Setup guide.** `docs/setup.md`: example `kv.json`, a trial run in a
@@ -168,10 +197,8 @@ real card plugin comes in M5.
 
 1. Rows that match nothing in the report: the sum in *Overlapping files* must hold
    for every file, also refused and dry-run ones (all zero when refused).
-2. A crash between storing and moving the file: the next import must finish the
-   move, and never import twice.
-3. Two kv processes at the same time: the second waits or fails, and never
-   counts from old data.
-4. The cutover date when the holiday calendar is updated later: it is locked, so
+2. Counting stored rows for duplicates, and the rule for ME accounts, must happen
+   inside the write transaction, or two processes work from old data.
+3. The cutover date when the holiday calendar is updated later: it is locked, so
    a new calendar must not move it.
-5. File names and paths in errors from the operating system.
+4. File names and paths in errors from the operating system.
