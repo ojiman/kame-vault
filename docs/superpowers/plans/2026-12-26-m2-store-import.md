@@ -128,15 +128,20 @@ real card plugin comes in M5.
     in the file, always.
   - *Idempotent*: a set of overlapping files, in every order and with files
     repeated, gives the same stored rows.
+  - *Files without rows*: two header-only files for different months, in both
+    orders, are both imported and archived. The same one again is "already
+    imported", also under another name for the same month.
   - *Two equal purchases*: both stored when they are in one file. Each alone in
     its own file: one is stored, the other is in `Matched`. `AddMatched` stores it,
-    a second time is refused, and importing all files again adds nothing.
+    a second time is refused, also after `Again` for its file, and importing all
+    files again adds nothing.
   - *Left out of totals*: the row does not come back with the next file.
   - *Not duplicates*: same amount in another currency, account, or date.
   - *Same shop, written differently* only in full-width or half-width letters or
     spaces: a duplicate.
   - *Known ID*: same contents → already stored; other contents → different, and
-    the stored row is unchanged. One ID twice in a file with other contents →
+    the stored row is unchanged. With 100 yen in one file and 120 yen in the other,
+    the first import wins: 100 or 120, depending on the order. One ID twice in a file with other contents →
     file refused.
   - *All or nothing*: an error in the last row stores nothing, and the file can be
     imported after it is fixed. In the inbox, the other files still go in.
@@ -187,6 +192,8 @@ real card plugin comes in M5.
     for the 20th to the 25th; gone after one for the 20th to the 27th. A file
     without `Coverage` does not close that gap. If no file has `Coverage`, only the
     days before the first one are checked. Same result in any order.
+  - *Cutover month without rows*: `Confirm` finds its file, also when the month
+    before had no rows either.
   - *Boundary*: the day before `cutover_date` comes only from ME, the day itself
     only from the new file.
   - *ME asset totals*: same value again → already stored; another value →
