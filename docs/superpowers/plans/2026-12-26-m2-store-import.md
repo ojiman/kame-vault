@@ -15,7 +15,7 @@ Forward ME (ME) history arrived complete.
 | PR | Contents | Owner reads |
 |---|---|---|
 | **A** (this one) | This plan, and the design changes below. No code | description, design diff |
-| **B** Import | Tasks 1–3: config, store, import, duplicates, `kv held` | tests first, then `go.mod`, the schema, and the duplicate rules |
+| **B** Import | Tasks 1–3: config, store, import, duplicates, `kv matched` | tests first, then `go.mod`, the schema, and the duplicate rules |
 | **C** Migration | Tasks 4–6: cutover, `kv migrate confirm`, `kv verify`, setup guide | tests first, then the cutover rules |
 
 B and C each start with their acceptance tests and stubs as a draft PR. Work
@@ -36,17 +36,18 @@ Found while planning. Each one closes a gap in the spec.
    there are ME rows only. Before, a cutover could be set earlier than ME rows
    that were already stored, and the same purchases would come in again from the
    card file. The rule also covers changed settings.
-2. **An import never changes a stored row** (§6.4). When ME is exported again,
-   rows have the same ID, sometimes with edited contents. They are counted as
-   "already stored", or "different from what is stored", and never held or
-   overwritten. The same goes for ME asset totals.
-3. **Which file `kv migrate confirm` means** (§6.7): the one in the inbox, or else
+2. **Importing is idempotent, and there are no held rows any more** (§6.4). Rows
+   that are already stored are not added again. The user can see them and add one
+   that is a separate purchase. This replaces the queue of held rows that waited
+   for a decision. Decided by the owner.
+3. **The same file can be read again on purpose** with `--again`, for example after
+   a plugin was fixed (§6.4). An import never changes a stored row.
+4. **Which file `kv migrate confirm` means** (§6.7): the one in the inbox, or else
    the one imported last for that period.
-4. **Files leave the inbox** only when their contents are committed and archived;
+5. **Files leave the inbox** only when their contents are committed and archived;
    an interrupted run is finished by the next one (§6.4).
-5. **The gap warning stays until every missing day is covered** (§6.7).
-6. **Verify compares row by row**, so errors cannot cancel out (§6.7).
-7. **The same purchase held in two files** is not kept twice by accident (§6.4).
+6. **The gap warning stays until every missing day is covered** (§6.7).
+7. **Verify compares row by row**, so errors cannot cancel out (§6.7).
 8. **An account ref that was used cannot be moved** to another account (§6.4).
 
 ## Not in M2
@@ -73,7 +74,7 @@ used, so nothing here blocks these.
 - ME periods need the holiday calendar, which does not reach 2099. Tests that
   need a period use dates inside the calendar, with names like `EXAMPLE STORE`.
 - Errors and reports name files, lines, and counts, never amounts or
-  descriptions. Only `kv held list` shows them, because the user has to decide.
+  descriptions. Only `kv matched list` shows them, because the user has to decide.
 - `internal/store/`, `internal/importer/`, and `internal/migrate/` are added to
   `CODEOWNERS`: they decide what is counted.
 
@@ -88,17 +89,16 @@ func Load(dataDir string) (*Config, error)
 // the period settings changed.
 func Open(dataDir string, cfg *config.Config) (*Store, error)
 func (s *Store) Transactions() ([]Transaction, error)
-func (s *Store) Held() ([]HeldRow, error)
-func (s *Store) Keep(batch int64, line int, also bool) error
-func (s *Store) Drop(batch int64, line int) error
+func (s *Store) Matched() ([]MatchedRow, error)
+func (s *Store) AddMatched(batch int64, line int) error
 
 // internal/importer: one database transaction per file, all or nothing.
-type Options struct { PluginID string; DryRun bool; Plugins []pluginkit.Plugin }
+type Options struct { PluginID string; DryRun, Again bool; Plugins []pluginkit.Plugin }
 func Files(s *store.Store, paths []string, o Options) ([]FileReport, error)
 func Inbox(s *store.Store, o Options) ([]FileReport, error)
 type FileReport struct {
     File string; Batch int64; Status Status // Imported, AlreadyImported, Refused
-    Inserted, AlreadyStored, Different, Held, SkippedByCutover int
+    Inserted, AlreadyStored, Different, SkippedByCutover int
     Warnings []string; Reason string        // Reason: why it was refused
 }
 
@@ -119,19 +119,19 @@ real card plugin comes in M5.
 
 - [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m2import/`. Owner
   review, then lock. The tests, one line each:
-  - *Same file twice*: the second import adds nothing and says so.
-  - *Overlapping files*: rows in both files are stored once, the others are held,
-    and `Inserted + AlreadyStored + Different + Held + SkippedByCutover` equals
-    the rows in the file, always.
-  - *Two identical purchases*: both stored when they are in one file. In two
-    files the second is held; `Keep` stores it, `Drop` does not, and neither can
-    be done twice.
-  - *One purchase held in two files*: after one is kept, keeping the other is
-    refused without `also`, also when it was held only after that. Two held rows of
-    the same file can both be kept.
-  - *Stored in the meantime*: A stores one purchase, B holds a second one, C has
-    both and stores the second. Keeping the row from B is refused without `also`.
-  - *Any order*: the same files in every order give the same stored rows.
+  - *Same file twice*: the second import adds nothing and says so. With `Again` it
+    also adds nothing.
+  - *Again after a fix*: the first run used a plugin that missed a row; `Again` with
+    the fixed plugin adds that row only.
+  - *Overlapping files*: three files that grow every week (10, 20, 30 rows) give 30
+    rows. `Inserted + AlreadyStored + Different + SkippedByCutover` equals the rows
+    in the file, always.
+  - *Idempotent*: a set of overlapping files, in every order and with files
+    repeated, gives the same stored rows.
+  - *Two equal purchases*: both stored when they are in one file. Each alone in
+    its own file: one is stored, the other is in `Matched`. `AddMatched` stores it,
+    a second time is refused, and importing all files again adds nothing.
+  - *Left out of totals*: the row does not come back with the next file.
   - *Not duplicates*: same amount in another currency, account, or date.
   - *Same shop, written differently* only in full-width or half-width letters or
     spaces: a duplicate.
@@ -161,12 +161,12 @@ real card plugin comes in M5.
   - *Files are private*: database and archive have mode `0600`.
 - [ ] **Task 2: Config and store.** Schema v1: `accounts`, `account_refs`,
   `import_batches` (with coverage and file time), `transactions` (with
-  `source_*` and `identity_key`), `held_rows`, `asset_class_snapshots`, and the
+  `source_*` and `identity_key`), `matched_rows`, `asset_class_snapshots`, and the
   first and last date of each account in each file (for the gap warning). An
   account that has rows cannot disappear from `kv.json`. A database from a newer
   kv is refused.
 - [ ] **Task 3: Import and CLI.** Archive, choose plugin, parse, find duplicates,
-  store, report. `kv import`, `kv held`, `kv config check`. Commands for a person
+  store, report. `kv import`, `kv matched`, `kv config check`. Commands for a person
   refuse without a terminal, except `kv import --inbox` (§8).
 
 ### PR C: Migration
@@ -178,15 +178,15 @@ real card plugin comes in M5.
     stored value directly.
   - *The rule for ME accounts*: tried from every side, always refused with nothing
     changed: cutover label before stored ME rows; ME period rule changed so that
-    a stored row falls on or after the cutover; keeping a held row; a new `mf_me`
+    a stored row falls on or after the cutover; adding a matched row; a new `mf_me`
     ref for an account that already has rows from a new source. The last one stops
     when kv opens the database, and the new ref is not stored.
   - *Period settings changed*: `source_period` stays as it is.
   - *Gap warning*, cutover on the 25th, first file from the 28th: repeated for a
     later file; still there after a file for the 20th to the 24th, and after one
-    for the 20th to the 25th; gone after one for the 20th to the 27th. The same
-    without `Coverage`, as far as §6.7 says it can be checked. Same result in any
-    order.
+    for the 20th to the 25th; gone after one for the 20th to the 27th. A file
+    without `Coverage` does not close that gap. If no file has `Coverage`, only the
+    days before the first one are checked. Same result in any order.
   - *Boundary*: the day before `cutover_date` comes only from ME, the day itself
     only from the new file.
   - *ME asset totals*: same value again → already stored; another value →
