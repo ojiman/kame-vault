@@ -2,6 +2,7 @@ package m2import
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -109,11 +110,14 @@ func TestBadConfig(t *testing.T) {
 		"unknown key":          strings.Replace(defaultConfig, `"period"`, `"perlod"`, 1),
 		"ref without account":  strings.Replace(defaultConfig, `"account": "card_b"`, `"account": "card_c"`, 1),
 		"one ref, two entries": strings.Replace(defaultConfig, `"ref": "CARD-B"`, `"ref": "CARD-A"`, 1),
-		"one ID, two accounts": strings.Replace(defaultConfig, `"id": "card_b"`, `"id": "card_a"`, 1),
+		"one ID, two accounts": strings.ReplaceAll(defaultConfig, `"card_b"`, `"card_a"`),
 		"unknown kind":         strings.Replace(defaultConfig, `"kind": "card"`, `"kind": "cards"`, 1),
 		"start day 31":         strings.Replace(defaultConfig, `"start_day": 1`, `"start_day": 31`, 1),
 		"unknown shift":        strings.Replace(defaultConfig, `"shift": "none"`, `"shift": "previous"`, 1),
 	} {
+		if text == defaultConfig {
+			t.Fatalf("%s: the test changes nothing", name)
+		}
 		w := &world{t: t, dir: t.TempDir()}
 		w.write(w.dir+"/kv.json", text)
 		if _, err := config.Load(w.dir); err == nil {
@@ -132,10 +136,8 @@ func TestCommandLine(t *testing.T) {
 		return code, out.String()
 	}
 	path := w.download("card_1.csv", buy(3, 98765, "SECRET SHOP"))
-	for _, args := range [][]string{{"import", path}, {"matched", "list"}, {"matched", "add", "1:2"}} {
-		if code, _ := kv(false, args...); code == 0 {
-			t.Errorf("kv %s worked without a terminal", strings.Join(args, " "))
-		}
+	if code, _ := kv(false, "import", path); code == 0 {
+		t.Error("kv import <file> worked without a terminal")
 	}
 	w.wantRows()
 
@@ -154,9 +156,33 @@ func TestCommandLine(t *testing.T) {
 	if code, out := kv(true, "import", next); code != 0 {
 		t.Errorf("kv import: exit code %d: %s", code, out)
 	}
-	if code, out := kv(true, "matched", "list"); code != 0 || !strings.Contains(out, "SECRET SHOP") {
+	m := w.matched()
+	if len(m) != 1 {
+		t.Fatalf("%d matched rows, want 1", len(m))
+	}
+	row := fmt.Sprintf("%d:%d", m[0].Batch, m[0].Line)
+
+	// The row exists, so only the missing terminal can be the reason to refuse.
+	before := w.rows()
+	if code, out := kv(false, "matched", "list"); code == 0 || strings.Contains(out, "SECRET") {
+		t.Errorf("kv matched list without a terminal: exit code %d: %s", code, out)
+	}
+	if code, _ := kv(false, "matched", "add", row); code == 0 {
+		t.Error("kv matched add worked without a terminal")
+	}
+	w.wantRows(before...)
+
+	if code, out := kv(true, "matched", "list"); code != 0 || !strings.Contains(out, "SECRET SHOP") || !strings.Contains(out, row) {
 		t.Errorf("kv matched list: exit code %d: %s", code, out)
 	}
+	if code, out := kv(true, "matched", "add", row); code != 0 {
+		t.Errorf("kv matched add: exit code %d: %s", code, out)
+	}
+	w.wantRows(
+		"card_a 2026-11-03 -98765 JPY SECRET SHOP",
+		"card_a 2026-11-03 -98765 JPY SECRET SHOP",
+		"card_a 2026-11-04 -700 JPY EXAMPLE STORE",
+	)
 
 	bad := w.download("card_3.csv", "not a row")
 	if code, _ := kv(true, "import", bad); code == 0 {

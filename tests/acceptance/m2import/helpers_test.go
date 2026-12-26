@@ -34,16 +34,18 @@ import (
 // card is a plugin for made-up files. The first line is "TESTCARD". Every other
 // line is: account,date,amount,currency,description,ID,flags
 // The flags are "" (the file does not say), "in", "out" (of totals), "transfer".
-// A month in the file name (card_2026-11.csv) is the Coverage.
+// A month in the file name (card_2026-11.csv, or "card_2026-11 (1).csv" for a
+// second download) is the Coverage.
 type card struct {
 	id        string
 	missLine  int    // a bug: this line is silently left out
+	failLine  int    // a bug: this line cannot be read
 	whileRead func() // runs in the middle of Parse
 }
 
 const firstLine = "TESTCARD"
 
-var monthInName = regexp.MustCompile(`^card_([0-9]{4}-[0-9]{2})\.csv$`)
+var monthInName = regexp.MustCompile(`^card_([0-9]{4}-[0-9]{2})( \([0-9]\))?\.csv$`)
 
 func (c card) Info() pluginkit.Info {
 	return pluginkit.Info{ID: c.id, Name: "Test Card", Kind: pluginkit.KindCard}
@@ -80,7 +82,7 @@ func (c card) Parse(r io.Reader, name string) (*pluginkit.Result, error) {
 			continue
 		}
 		f, err := csv.NewReader(strings.NewReader(text)).Read()
-		if err != nil || len(f) != 7 {
+		if err != nil || len(f) != 7 || line == c.failLine {
 			return nil, fmt.Errorf("line %d: cannot be read", line)
 		}
 		date, err := pluginkit.ParseDate(f[1], "2006-01-02")
@@ -279,6 +281,18 @@ func (w *world) inboxOne() importer.FileReport {
 		w.t.Fatalf("inbox: %d reports, want 1", len(reports))
 	}
 	return reports[0]
+}
+
+// reportFor returns the report for a file. The order of reports is not fixed.
+func reportFor(t *testing.T, reports []importer.FileReport, name string) importer.FileReport {
+	t.Helper()
+	for _, r := range reports {
+		if r.File == name {
+			return r
+		}
+	}
+	t.Fatalf("no report for %s", name)
+	return importer.FileReport{}
 }
 
 // want checks a report. The counts are inserted, already stored, different.

@@ -75,8 +75,9 @@ used, so nothing here blocks these.
   need a period use dates inside the calendar, with names like `EXAMPLE STORE`.
 - Errors and reports name files, lines, and counts, never amounts or
   descriptions. Only `kv matched list` shows them, because the user has to decide.
-- `internal/store/`, `internal/importer/`, and `internal/migrate/` are added to
-  `CODEOWNERS`: they decide what is counted.
+- `internal/config/`, `internal/store/`, `internal/importer/`, and
+  `internal/migrate/` are added to `CODEOWNERS`: they decide what is counted. So are
+  `internal/cli/` and `cmd/kv/`: they decide what works without a person.
 
 ## Packages
 
@@ -145,13 +146,15 @@ real card plugin comes in M5.
   - *Other flags*: equal rows without an ID, in totals in one file and not in the
     other → one row, counted as different, the first import wins in both orders. One file with
     one such row in totals, another with two rows, one in totals and one not → one
-    of each in both orders, none different. Stored: one row not in totals; new
+    of each in both orders, none different, also when the row that fits comes
+    second in the file. Stored: one row not in totals; new
     file: line 2 in totals, line 3 a transfer → line 2 is different, line 3 is
     added, every time. A
     stored row that the user left out of totals is not "different". One ID twice in a file with other contents →
     file refused.
   - *All or nothing*: an error in the last row stores nothing, and the file can be
-    imported after it is fixed. In the inbox, the other files still go in.
+    imported after it is fixed, also the same bytes after a fix in the plugin. In
+    the inbox, the other files still go in.
   - *Unknown account*: file refused, all unknown names listed at once.
   - *Plugin choice*: no plugin or two plugins match → refused, `--plugin` decides.
   - *Dry run*: same report, nothing stored, file stays in the inbox.
@@ -166,7 +169,10 @@ real card plugin comes in M5.
     third file with that name is in the inbox by then, or kv stops in between, both
     are imported in the next run, each under its original name.
   - *Two at once*: two imports of the same file, and of two overlapping files, at
-    the same time give the same rows as one after the other.
+    the same time give the same rows as one after the other. The timing cannot be
+    controlled from outside, so `internal/store` also gets a test with two
+    connections: the second one cannot count stored rows between the count and the
+    commit of the first one (Task 2).
   - *ME accounts without a cutover*: a file with any row for an ME account is
     refused and stores nothing. (That `mf_me` files are refused until PR C is only
     temporary, so its test is in `internal/importer`, not in the locked folder.)

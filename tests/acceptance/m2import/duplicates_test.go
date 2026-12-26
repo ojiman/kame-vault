@@ -115,6 +115,12 @@ func TestTwoEqualPurchasesInTwoFiles(t *testing.T) {
 		t.Errorf("matched row: %+v", got)
 	}
 
+	// Reading the file again does not list the row a second time.
+	w.again("card_2.csv", second...)
+	if m := w.matched(); len(m) != 1 || m[0] != got {
+		t.Errorf("matched rows after reading the file again: %+v, want only %+v", m, got)
+	}
+
 	if err := w.store.AddMatched(got.Batch, got.Line); err != nil {
 		t.Fatalf("add: %v", err)
 	}
@@ -135,10 +141,8 @@ func TestTwoEqualPurchasesInTwoFiles(t *testing.T) {
 	w.again("card_2.csv", second...)
 	w.load("card_1.csv", first...)
 	w.wantRows(both...)
-	for _, m := range w.matched() {
-		if m.File == "card_2.csv" && m.Line == 2 && !m.Added {
-			t.Error("reading the file again offers a row that was already added")
-		}
+	if m := w.matched(); len(m) != 1 || !m[0].Added || m[0].File != "card_2.csv" || m[0].Line != 2 {
+		t.Errorf("matched rows after reading both files again: %+v, want only the added one", m)
 	}
 	if err := w.store.AddMatched(r.Batch, 99); err == nil {
 		t.Error("a row that does not exist was added")
@@ -263,6 +267,12 @@ func TestEqualRowsWithDifferentFlags(t *testing.T) {
 	w := newWorld(t)
 	w.load("card_1.csv", in)
 	want(t, w.load("card_2.csv", in, out), importer.Imported, 1, 1, 0)
+	w.wantRows(both...)
+
+	// Here the row that fits is the second one.
+	w = newWorld(t)
+	w.load("card_1.csv", in)
+	want(t, w.load("card_2.csv", out, in), importer.Imported, 1, 1, 0)
 	w.wantRows(both...)
 
 	w = newWorld(t)
