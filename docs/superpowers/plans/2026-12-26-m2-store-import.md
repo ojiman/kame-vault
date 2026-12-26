@@ -74,9 +74,12 @@ used, so nothing here blocks these.
 - ME periods need the holiday calendar, which does not reach 2099. Tests that
   need a period use dates inside the calendar, with names like `EXAMPLE STORE`.
 - Errors and reports name files, lines, and counts, never amounts or
-  descriptions. Only `kv matched list` shows them, because the user has to decide.
-- `internal/store/`, `internal/importer/`, and `internal/migrate/` are added to
-  `CODEOWNERS`: they decide what is counted.
+  descriptions. `kv matched list` shows them, because the user has to decide. What a
+  plugin writes about a problem can have them too, so only a person at a terminal
+  sees it (§6.4).
+- `internal/config/`, `internal/store/`, `internal/importer/`, and
+  `internal/migrate/` are added to `CODEOWNERS`: they decide what is counted. So are
+  `internal/cli/` and `cmd/kv/`: they decide what works without a person.
 
 ## Packages
 
@@ -117,7 +120,7 @@ real card plugin comes in M5.
 
 ### PR B: Import
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m2import/`. Owner
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m2import/`. Owner
   review, then lock. The tests, one line each:
   - *Same file twice*: the second import adds nothing and says so. With `Again` it
     also adds nothing.
@@ -145,13 +148,15 @@ real card plugin comes in M5.
   - *Other flags*: equal rows without an ID, in totals in one file and not in the
     other → one row, counted as different, the first import wins in both orders. One file with
     one such row in totals, another with two rows, one in totals and one not → one
-    of each in both orders, none different. Stored: one row not in totals; new
+    of each in both orders, none different, also when the row that fits comes
+    second in the file. Stored: one row not in totals; new
     file: line 2 in totals, line 3 a transfer → line 2 is different, line 3 is
     added, every time. A
     stored row that the user left out of totals is not "different". One ID twice in a file with other contents →
     file refused.
   - *All or nothing*: an error in the last row stores nothing, and the file can be
-    imported after it is fixed. In the inbox, the other files still go in.
+    imported after it is fixed, also the same bytes after a fix in the plugin. In
+    the inbox, the other files still go in.
   - *Unknown account*: file refused, all unknown names listed at once.
   - *Plugin choice*: no plugin or two plugins match → refused, `--plugin` decides.
   - *Dry run*: same report, nothing stored, file stays in the inbox.
@@ -166,20 +171,24 @@ real card plugin comes in M5.
     third file with that name is in the inbox by then, or kv stops in between, both
     are imported in the next run, each under its original name.
   - *Two at once*: two imports of the same file, and of two overlapping files, at
-    the same time give the same rows as one after the other.
-  - *ME accounts before PR C*: an `mf_me` file, and a file with any row for an ME
-    account, are refused and store nothing.
+    the same time give the same rows as one after the other. The timing cannot be
+    controlled from outside, so `internal/store` also gets a test with two
+    connections: the second one cannot count stored rows between the count and the
+    commit of the first one (Task 2).
+  - *ME accounts without a cutover*: a file with any row for an ME account is
+    refused and stores nothing. (That `mf_me` files are refused until PR C is only
+    temporary, so its test is in `internal/importer`, not in the locked folder.)
   - *Account ref moved or removed after use*: kv refuses to start.
   - *Period settings changed*: `period` is recalculated.
   - *Foreign money*: stored with `amount_jpy` NULL and counted in the report.
   - *Files are private*: database and archive have mode `0600`.
-- [ ] **Task 2: Config and store.** Schema v1: `accounts`, `account_refs`,
+- [x] **Task 2: Config and store.** Schema v1: `accounts`, `account_refs`,
   `import_batches` (with coverage and file time), `transactions` (with
   `source_*` and `identity_key`), `matched_rows`, `asset_class_snapshots`, and the
   first and last date of each account in each file (for the gap warning). An
   account that has rows cannot disappear from `kv.json`. A database from a newer
   kv is refused.
-- [ ] **Task 3: Import and CLI.** Archive, choose plugin, parse, find duplicates,
+- [x] **Task 3: Import and CLI.** Archive, choose plugin, parse, find duplicates,
   store, report. `kv import`, `kv matched`, `kv config check`. Commands for a person
   refuse without a terminal, except `kv import --inbox` (§8).
 

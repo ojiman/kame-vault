@@ -117,8 +117,10 @@ Package layout **[Builder]**:
 ```
 cmd/kv/              CLI entry point
 internal/period/     closing period function + holiday calendar
-internal/store/      SQLite schema, migrations (embedded SQL), queries
-internal/importer/   pipeline: archive, decode, parse, normalize, dedupe, classify, report, commit
+internal/config/     reads kv.json
+internal/store/      SQLite schema, migrations (embedded SQL), queries, duplicate rules
+internal/importer/   pipeline: choose plugin, parse, archive, store, report; the inbox
+internal/cli/        commands and their output
 internal/web/        kv serve, html/template, embedded assets
 pluginkit/           the plugin contract and helpers (public API for plugins)
 plugins/<id>/        one package per institution
@@ -168,12 +170,12 @@ type Result struct {
 }
 
 type Transaction struct {
-    Line        int       // line number in the source file
+    Line        int       // line number in the source file, different for every row
     AccountRef  string    // how the file names the account (see 5.4)
     Date        civil.Date
     Amount      Money     // minor units + currency; negative = money out
     Description string
-    ExternalID  string    // stable ID from the source, if it has one
+    ExternalID  string    // stable ID from the source; every row has one, or none has
     Hints       Hints     // optional: category, transfer, include flags from the source
 }
 ```
@@ -262,7 +264,8 @@ The earlier data model stays, with these changes.
 | `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Entered by hand or read from a bank CSV. |
-| `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), raw path, counts, status |
+| `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts. The archive path follows from the hash and the name |
+| `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
 | `share_runs`, `share_items` | approved share runs (8): run ID, created, state; item ID → original description |
 | `matched_rows` | rows not added because an equal row is stored (6.4): batch, line, parsed values, `added_at` when the user added it anyway |
 
@@ -313,8 +316,8 @@ are already stored. **[Decided]**
 
 - Two rows are the same when account, date, currency, amount, and normalized
   description are equal: `identity_key` is a hash of these. The date is the date of
-  use when the file has two dates. Normalizing makes full-width and half-width
-  letters and all spaces equal, and nothing else.
+  use when the file has two dates. Normalizing ignores spaces and the
+  difference between full-width and half-width characters, and nothing else.
 - For each key, kv counts `k` rows in the new file and `m` stored rows, and adds
   `k − m` rows if `k > m`, otherwise none. So two equal purchases in one file are
   both stored, and a purchase is not stored again next week. To choose which rows
@@ -337,7 +340,9 @@ shows them, and `kv matched add <batch>:<line>` adds one as a separate purchase.
 kv first says how many equal rows are stored, and then does what the user says: a
 wrong choice here can count a purchase twice, and that is accepted. **[Decided]**
 One line of a file can be added only once, also after `--again`: a line that this
-file already stored or listed with the same values is not listed a second time.
+file already stored or listed with the same account, date, currency, amount, and
+description is not listed a second time. This is also so when a fixed plugin gives
+other flags: the line is still one purchase, and the report says "different".
 **[Builder]**
 
 Two cases kv cannot see: **[Builder]**
@@ -347,6 +352,10 @@ Two cases kv cannot see: **[Builder]**
 - One purchase whose date, amount, or description the company changed between two
   downloads. Both are stored. The user leaves one out of totals. This is looked at
   again with the first card plugin (M5).
+
+A plugin gives every row an `ExternalID`, or no row. kv refuses a file that breaks
+this, also compared with the stored rows of the same plugin: kv could not see that
+a row with an ID is the one it stored without. **[Builder]**
 
 **Same file again.** Two files are the same when the plugin, the bytes (SHA-256),
 and what the plugin takes from the file name (`SourcePeriod`, `Coverage`, account
@@ -374,6 +383,16 @@ inbox, the file stays there and the next run imports it from there. The report
 names files that wait there. If kv stops halfway, the next run looks at files left
 aside first, sees which of them are already imported, adds no rows for these, and
 finishes the removal. kv never moves or deletes files outside its data folder.
+Only one kv works in the inbox at a time; another one waits.
+
+**What a report may say.** File names, account refs, lines, and counts. What a plugin
+writes (an error, a remark) can have contents of the file, so kv shows it only to a
+person at a terminal. Otherwise it says only which line it is. **[Builder]**
+
+**Settings and running programs.** A kv that is still running with an older `kv.json`
+than the one taken over last stores nothing and says so. When kv takes over
+`kv.json`, it checks under the write lock that the file is still the one it read, so
+old settings never come back. **[Builder]**
 
 **Account refs stay fixed once used.** After an import has used a ref, kv refuses
 a `kv.json` that removes it or points it to another account: the same rows would

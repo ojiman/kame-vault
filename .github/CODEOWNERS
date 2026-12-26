@@ -14,6 +14,11 @@
 /docs/superpowers/specs/ @ojiman
 /internal/pluginsafety/ @ojiman
 /internal/money/    @ojiman
+/internal/config/   @ojiman
+/internal/store/    @ojiman
+/internal/importer/ @ojiman
+/internal/cli/      @ojiman
+/cmd/kv/            @ojiman
 /pluginkit/         @ojiman
 /plugins/registry.go @ojiman
 /.gitignore         @ojiman
