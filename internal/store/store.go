@@ -39,6 +39,7 @@ type Transaction struct {
 	SourceIsTransfer, SourceInTotals *bool
 
 	SourceCategory string
+	SourcePeriod   string // the period label from the source, for ME rows only
 	PluginID       string
 	ExternalID     string
 	Batch          int64
@@ -187,6 +188,16 @@ func (s *Store) Transactions() ([]Transaction, error) {
 		return t, err
 	})
 }
+
+// AssetTotal is the total of one asset class on one day, from the migration.
+type AssetTotal struct {
+	Date      pluginkit.Date
+	Class     string
+	AmountJPY int64
+}
+
+// AssetTotals returns all stored asset totals by date and class.
+func (s *Store) AssetTotals() ([]AssetTotal, error) { return nil, errors.New("not implemented") }
 
 // SetIncludeInTotals is the user's decision to count a transaction or not.
 func (s *Store) SetIncludeInTotals(id int64, include bool) error {

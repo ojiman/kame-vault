@@ -106,7 +106,7 @@ type FileReport struct {
 }
 
 // internal/migrate
-func Confirm(s *store.Store) error
+func Confirm(s *store.Store) (Confirmation, error)
 func Verify(s *store.Store, folder string) ([]PeriodResult, error)
 
 // internal/cli: argument parsing and text output. cmd/kv only calls it.
@@ -201,9 +201,11 @@ real card plugin comes in M5.
     stored value directly.
   - *The rule for ME accounts*: tried from every side, always refused with nothing
     changed: cutover label before stored ME rows; ME period rule changed so that
-    a stored row falls on or after the cutover; adding a matched row; a new `mf_me`
+    a stored row falls on or after the cutover; a new `mf_me`
     ref for an account that already has rows from a new source. The last one stops
     when kv opens the database, and the new ref is not stored.
+    Adding a matched row cannot break the rule: an equal row with the same date is
+    stored already. So the test only checks that it works after the cutover.
   - *Period settings changed*: `source_period` stays as it is.
   - *Gap warning*, cutover on the 25th, first file from the 28th: repeated for a
     later file; still there after a file for the 20th to the 24th, and after one

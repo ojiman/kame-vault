@@ -53,9 +53,22 @@ type FileReport struct {
 	Warnings       []string
 	Reason         string // why the file was refused
 
+	// Gaps are days after the cutover that no file covers, for the ME accounts in
+	// this file. They are there with every import until all days are covered.
+	Gaps []Gap
+	// Unchecked are ME accounts in this file where no file says which days it
+	// covers. For them, only the days before the first row can be a gap.
+	Unchecked []string
+
 	// FromPlugin is what the plugin itself wrote. It can have contents of the
 	// file, so it is for a person only. All other texts have none.
 	FromPlugin []string
+}
+
+// Gap is a range of days without data.
+type Gap struct {
+	Account string // account ID
+	Days    pluginkit.DateRange
 }
 
 // Files imports the given files. The files stay where they are. In a dry run,

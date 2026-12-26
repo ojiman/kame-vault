@@ -27,6 +27,7 @@ type Config struct {
 	Accounts    []Account
 	AccountRefs []AccountRef
 	Period      period.Rule
+	Migration   Migration
 	Fingerprint string // changes with every change of the file
 
 	path string // empty if it was not read from a file
@@ -43,6 +44,18 @@ type Account struct {
 	OpenedAt    string `json:"opened_at"`   // YYYY-MM-DD, or empty if not known
 	ClosedAt    string `json:"closed_at"`   // YYYY-MM-DD, or empty if open
 	IsLiability bool   `json:"is_liability"`
+}
+
+// Migration is about the move from Money Forward ME (design §6.7).
+type Migration struct {
+	MEPeriod *MEPeriod `json:"me_period"` // nil if not set
+	Cutover  string    `json:"cutover"`   // the last ME period that is used, or empty
+}
+
+// MEPeriod is the period rule that the user had in ME.
+type MEPeriod struct {
+	StartDay int    `json:"start_day"`
+	Shift    string `json:"shift"`
 }
 
 // AccountRef says which account a plugin means by a name in its files.
@@ -107,6 +120,7 @@ func parse(data []byte) (*Config, error) {
 			StartDay int    `json:"start_day"`
 			Shift    string `json:"shift"`
 		} `json:"period"`
+		Migration Migration `json:"migration"` // not checked yet
 	}
 	file.Period.StartDay, file.Period.Shift = 1, "none"
 
@@ -181,5 +195,5 @@ func parse(data []byte) (*Config, error) {
 		return nil, errors.Join(errs...)
 	}
 	return &Config{Accounts: file.Accounts, AccountRefs: file.AccountRefs, Period: rule,
-		Fingerprint: fingerprint(data)}, nil
+		Migration: file.Migration, Fingerprint: fingerprint(data)}, nil
 }
