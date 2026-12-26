@@ -309,6 +309,9 @@ Two different checks, with two different jobs:
      files. This covers the rare case of two real, identical purchases that
      arrive in two different files.
 
+`identity_key` is stored for every row, also for rows with an `ExternalID`.
+Those rows do not use it to find duplicates, but section 6.9 does.
+
 Cross-source duplicates (the same purchase from the ME export and from a card
 CSV) are avoided by the migration cutover (section 6.7), not by matching.
 
@@ -338,13 +341,18 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     same period), or a card with a calculated balance (below);
   - *unknown*: anything else, **including** an account with no `opened_at` on
     a date before its first snapshot (it may already have existed).
-  Liabilities are known when the user marked that period as having no debt
-  (`kv balance no-debt`), or when no account is *unknown* and at least one is
+  Liabilities are known when a no-debt mark counts for that period
+  (`kv balance no-debt`, limits below), or when no account is *unknown* and at least one is
   *known*. Otherwise they are **unknown**, not zero. To show net worth for
   older dates, the user sets `opened_at` on their liability accounts.
 - When liabilities are unknown (for example, migrated history without debt
   data), the asset history view shows total assets for that date and leaves
   net worth empty. It never shows assets as net worth.
+- **The headline shows the latest date that is complete.** Banks are often
+  imported less often than cards, so liabilities can be unknown today but known
+  two weeks ago. The page then shows the net worth of the latest date on which
+  they are known, always with that date, and says what is missing since.
+  **[Builder]**
 - Asset history uses `asset_class_snapshots` before the migration cutover, and
   `balance_snapshots` + `holdings` after it.
 - **Unpaid card charges are a liability.** They are never taken out of total
@@ -359,14 +367,19 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     account whose `transfer_account_id` is the card. If the card file also lists
     the payment, that row is a transfer on the card account and is ignored here,
     so a payment is never counted twice.
+  - Each card names the bank account that pays it (`pays_from` in `kv.json`).
   - The card is *known* on a date only if nothing is missing in between.
-    Otherwise it is *unknown*, net worth stays empty, and the page says what to
-    do. It is *unknown* when:
-    - there is no snapshot yet;
-    - the `Coverage` of the card's imported files, joined together, has a gap
-      after the snapshot, or ends before the period of that date. A file
-      without `Coverage` does not count here;
-    - there is a transfer out of a bank account after the snapshot with no
+    Otherwise it is *unknown*, and the page says what to do. All of these must
+    be true:
+    - there is a snapshot on or before the date;
+    - the `Coverage` of the imported files, joined together, has no gap from the
+      snapshot to a day in the period of that date. This is checked for the card
+      **and** for its `pays_from` account. A file without `Coverage` does not
+      count here;
+    - every payment row in the card's own file after the snapshot has a payment
+      on the bank side with the same amount, at most 7 days apart. One bank row
+      matches one card row;
+    - no transfer out of a bank account after the snapshot is without a
       `transfer_account_id`, because it could be a missed payment.
   - A user whose card files have no `Coverage` can still enter a snapshot in each
     period, like for any other liability.
@@ -374,10 +387,13 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     after the snapshot was entered. kv cannot know if the snapshot included it,
     so it does not add it. The import report and the assets page show how many
     such rows there are, and the user can enter a new snapshot.
-- **A no-debt mark never hides a known debt.** If a period has a no-debt mark and
-  a liability account is *known* and not zero on a date in it, net worth for that
-  date stays empty and the page shows the conflict. `kv balance no-debt` refuses
-  a period that already has such an account. **[Builder]**
+- **A no-debt mark never hides a debt or missing data.** The mark is for periods
+  that kv has no liability data for, such as migrated history. It does not count
+  for a period if an open liability account has, on or before the end of that
+  period, a snapshot or a row that is not from the migration. For such a period
+  the normal rules above decide, so an *unknown* card stays unknown. The page
+  shows that the mark is not used, and `kv balance no-debt` refuses such a
+  period. **[Builder]**
 - **Values between updates.** An asset account keeps its latest value until a
   newer one arrives, and every view shows the date of that value. After
   `closed_at` it is zero. An account with no value yet is left out, and the view
@@ -502,12 +518,13 @@ reason: **[Decided]** (the three reasons and the exception) + **[Builder]**
 - `check.from` defaults to `cutover_date`. Without a migration there is no
   default: the user sets the date in `kv.json`, and `kv config check` asks for
   it. It never depends on when or in which order files were imported.
-- **Held rows** (6.4) are not stored transactions, so they are not in this list.
-  A second real purchase could be hidden there. So the list also shows how many
-  rows are held back and not decided yet, and V6 can show them. The decision
-  stays in the CLI (`kv held`). Rows that are held only because two downloads
-  overlap are counted separately: the row's date is inside the `Coverage` of
-  both files, so the newer file already gave the full number for that day.
+- **Held rows** (6.4) are not stored transactions, so they are not in this list,
+  and a second real purchase could be hidden there. So the page also shows the
+  held rows that nobody has decided yet, as possible purchases, and V6 can list
+  them. The decision stays in the CLI (`kv held`). Weekly downloads overlap and
+  hold back many rows, so there are two numbers: "probably the same" (the date is
+  inside the `Coverage` of both files) and "please check" (all others). The first
+  is a guess, not a decision: both stay visible until the user decides.
 - Reasons are calculated from the stored rows, so the order of imports does not
   matter. "Checked" is stored and never removed by an import.
 - Checking a row, changing its category, and leaving it out of totals are three
@@ -600,29 +617,36 @@ period function reads it from there. Holidays are not computed by rule.
   choice. Not in v1, but the allowlist is the single place to change.
 - Skills in `skills/` (SKILL.md) let any AI agent run the monthly close by
   calling `kv` commands. A skill never reads CSV files or the database directly.
-- **Agent output mode.** Skills run every command with `KV_OUTPUT=agent`. In
+- **Agent mode.** Skills run every command as `kv agent <command>`. In
   this mode, every command, including its error messages, prints only counts,
   statuses, period labels, import batch IDs, share run IDs, and pass/fail.
   It never prints amounts, dates, descriptions, memos, account names, **file
   names, or paths** (file names can contain account names or dates; batch IDs
   are used instead). `kv share show` is the only exception, under the rules
   above.
-- **An agent may not make decisions for the user.** In agent mode only these
-  commands run: `kv import --inbox`, `kv share show`, `kv share answer`,
-  `kv close`, `kv verify`, and `kv config check`. Every other command is
-  refused, also ones added later, until this list names it. So an agent can
-  suggest a category, but only a person can accept it, set one by hand, create a
-  rule, decide on held rows, or enter a balance. Agent mode protects against
-  mistakes, not against an agent that turns it off; the permission settings
-  below do that. **[Builder]**
+- **An agent may not make decisions for the user.** `kv agent` has only these
+  commands: `import --inbox`, `share show`, `share answer`, `close`, and
+  `config check`. Nothing else exists there, also commands added later, until
+  this list names it. So an agent can suggest a category, but only a person can
+  accept it, set one by hand, create a rule, decide on held rows, enter a
+  balance, or see the web key. **[Builder]**
+- **How an agent is kept in agent mode.** **[Builder]**
+  - All commands outside `kv agent` are for a person. They refuse to run without
+    an interactive terminal, except `kv serve`, and `kv import --inbox` for
+    scheduled runs.
+  - The docs give a ready permission example for the agent: allow `kv agent *`
+    and refuse every other `kv` command, `KV_DATA_DIR`, the inbox folder, and the
+    web address. Setting this up is a condition for using the skills, and each
+    skill says so first.
+  - The limit is stated openly: a program that may run any command as the owner's
+    user account can read the files directly, and kv cannot stop it. Users who
+    want a hard border run the agent under another user account or in a container
+    that cannot see the data folder. There it cannot run `kv agent` either; the
+    user passes it the output of `kv share show` by hand.
 - **No file names on the input side either.** In agent mode, `kv import` takes
   no file arguments: only `kv import --inbox`, which imports every file in the
   inbox folder and reports batch IDs. How files get into the inbox (the user,
   or the user's own download tooling) is outside kv.
-- The docs tell users to also block their agent from reading `KV_DATA_DIR`, the
-  inbox folder, and the web address of `kv serve` in the agent's own permission
-  settings. An agent with file, network, or browser access could otherwise read
-  the data directly, or mark rows as checked.
 
 ## 9. Configuration **[Builder]**
 
@@ -630,7 +654,7 @@ Two places, with one clear owner each:
 
 | Where | What | Changed by |
 |---|---|---|
-| `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, `check.large_amount` and `check.from`, migration cutover and ME period rule, AI allowlist and share exclude patterns | The user edits the file. The app **never writes it**. |
+| `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, `check.large_amount` and `check.from`, `pays_from` of cards, `web.public_url`, migration cutover and ME period rule, AI allowlist and share exclude patterns | The user edits the file. The app **never writes it**. |
 | Database | Everything that happens during use: hand-set and learned categories, rules, "checked" marks, rows left out of totals, balances, FX rates, "no debt" marks, accepted AI answers, held-row decisions | `kv` commands, and the three web actions in section 10 |
 
 - JSON needs no new library. `kv config check` validates the file; the app
@@ -703,9 +727,14 @@ Because the web can now write **[Builder]**:
     hash of it.
   - Without a session, only the log-in page answers. The key is never accepted
     in a URL.
-- Binding to a non-loopback address needs `--allow-remote`. The docs say to reach
-  it only through an encrypted connection (for example a VPN such as Tailscale),
-  because plain HTTP would show the key and the data to the network.
+- **Plain HTTP only on the computer itself.** On a non-loopback address kv starts
+  only with a TLS certificate and key (`--tls-cert`, `--tls-key`); otherwise it
+  refuses to start. There is no option to turn this off.
+- For other devices the simple way is a proxy on the same computer that adds
+  HTTPS and passes requests to the loopback address (for example
+  `tailscale serve`). The user sets its address in `kv.json` (`web.public_url`,
+  must be `https://`). It is added to the allowed hosts, and cookies for that host
+  are always `Secure`. Forwarding headers are not trusted.
 - The server checks the `Host` header of every request against the bound
   address and an allowlist, to block DNS rebinding.
 
@@ -728,9 +757,10 @@ kv fx set <currency> <date> <rate>
 kv export
 kv close <YYYY-MM>            # monthly close checklist, with the number of rows to check
 kv migrate confirm            # person only: the cutover ME period was fully exported
-kv verify mf_me <folder>      # compare DB with the ME export
+kv verify mf_me <folder>      # person only: compare DB with the ME export
 kv config check
-kv serve [--addr 127.0.0.1:8080]
+kv agent <command>            # the few commands an AI agent may run (section 8)
+kv serve [--addr 127.0.0.1:8080] [--tls-cert <file> --tls-key <file>]
 kv web-key show | reset       # the owner's key for the web (10.3)
 ```
 
@@ -739,7 +769,9 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 - On a Mac: run the binary.
 - On a home server: Docker. Build from `golang`, run on
   `distroless/static:nonroot`, read-only root file system, all capabilities
-  dropped, data folder mounted, port published on `127.0.0.1` only.
+  dropped, data folder mounted. kv listens on the loopback address only, so the
+  container uses the host's network, or shares its network with the container of
+  an HTTPS proxy (10.3).
   An example `compose.yaml` is in the repository. Real deployment files with
   paths and network settings belong in the user's private repository.
 
@@ -753,12 +785,12 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
-| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero); card: before the first snapshot (unknown), charges, refunds and payments after it, a row left out of totals still counts, payment listed by both bank and card counted once, gap or missing `Coverage` (unknown), transfer without the other account (unknown), late charge not added but reported; no-debt mark with a known debt (conflict, empty) |
+| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero); card: before the first snapshot (unknown), charges, refunds and payments after it, a row left out of totals still counts, payment listed by both bank and card counted once, gap or missing `Coverage` of the card or of its bank account (unknown), payment in the card file with no bank row (unknown), transfer without the other account (unknown), late charge not added but reported; no-debt mark with a known debt or an unknown card (mark not used); headline shows the latest complete date |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between; closed account |
-| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; held row counted, overlap counted separately; transfers; same result for any import order; a checked row stays checked after another import |
+| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; held rows shown in two numbers until decided; transfers; same result for any import order; a checked row stays checked after another import |
 | Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written category rule; a card payment that matches a learned rule and a transfer rule gets both |
-| Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset |
-| AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: every command that is not on the list is refused; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
+| Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
+| AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: `kv agent` refuses every command that is not on the list; person commands, including `kv web-key show`, refuse to run without a terminal; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
 ## 14. Approaches considered
