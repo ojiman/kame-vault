@@ -258,7 +258,7 @@ The earlier data model stays, with these changes.
 | `accounts` | name, institution, `opened_at`, `closed_at`, kind (`bank`, `card`, `securities`, `pension`, `crypto`, `points`, `emoney`, `cash`, `real_estate`, `loan`), currency, `tax_wrapper` (`nisa_growth`, `nisa_tsumitate`, `tokutei`, `ippan`, `dc`, NULL), `is_liability` |
 | `account_refs` | `(plugin_id, ref) → account_id` (mirrors the config) |
 | `transactions` | see 6.3 |
-| `categories` | two levels (major, minor), `cost_type` (`fixed`, `variable`, `income`, `none`) |
+| `categories` | two levels (major, minor), see 6.10 |
 | `category_rules` | priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag, `learned` flag (6.8) |
 | `balance_snapshots` | account, date, native amount, `amount_jpy` |
 | `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
@@ -488,8 +488,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   Mapped rows get `category_by = source`; unmapped ones stay uncategorized and
   are listed. The mapping can be changed later and re-applied, because
   `source_category` is kept.
-- **Default category tree.** The app ships a small default tree. Its contents
-  are decided with the owner in a separate pull request. **[Decided]**
+- **Default category tree.** The app ships a small default tree (6.10).
+  **[Decided]**
 - **ME periods.** ME files are split by ME's own closing period, which may not
   match the app's period settings. The plugin passes the label from the file
   name; it is stored in `source_period` and never recalculated. The app's
@@ -644,6 +644,41 @@ reason: **[Decided]** (the three reasons and the exception) + **[Builder]**
   after the cutover. kv does not try to match similar names.
 - Merchants can send a charge months late, so the list does not depend on the
   current period.
+
+### 6.10 Default category tree
+
+Few categories, so that a weekly look shows quickly where the money went. A minor
+category exists only where the difference matters. The names are Japanese, because
+the pages are. **[Decided]**
+
+| Major | Minor (`/` separates them) | What it is for |
+|---|---|---|
+| 収入 | 給与・賞与 / 利子・配当 / その他 | income |
+| 食費 | 食料品 / 外食 | groceries; eating out |
+| 日用品 | | things used up at home |
+| 住まい | 家賃・ローン / 水道・光熱 / 家具 / 家電 | rent or mortgage; water, power, gas; furniture; appliances |
+| 通信 | | phone and internet |
+| サブスク | | services that renew by themselves, so that a forgotten one is seen |
+| 交通 | | train, bus, taxi |
+| 車 | ガソリン / 駐車場 / 高速 / 点検・車検 / 保険・税 / その他 | everything a car costs, in one place, also its insurance and tax |
+| 健康・医療 | | |
+| 衣服・美容 | | |
+| 趣味・娯楽 | 旅行 | trips, because one trip can hide all other changes |
+| 教育 | 学校 / 塾・習い事 / その他 | school, cram school, lessons |
+| 学び | | one's own books and courses |
+| 交際 | | gifts, going out with others |
+| 税・保険 | 税・社会保険 / 民間の保険 | not those of the car |
+| その他 | 特別な支出 / 使い道不明の現金 | rare large costs; cash with unknown use |
+
+- It is only a start: the user changes the tree in `kv.json`. **[Decided]**
+- "Uncategorized" is not a category. Such a row has no category, and `kv review`
+  lists it. **[Decided]**
+- A transfer between own accounts, or a card payment, is not a category either: it is
+  the `is_transfer` flag (6.8). **[Decided]**
+- A row can have a major category without a minor one, for example when an ME category
+  says no more than 食費. **[Builder]**
+- There is no fixed or variable cost type yet. Only budgets would use it, and they are
+  not in the first release (2). **[Builder]**
 
 ## 7. Closing period
 
