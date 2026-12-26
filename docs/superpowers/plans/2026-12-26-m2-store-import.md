@@ -167,8 +167,9 @@ real card plugin comes in M5.
     are imported in the next run, each under its original name.
   - *Two at once*: two imports of the same file, and of two overlapping files, at
     the same time give the same rows as one after the other.
-  - *ME accounts before PR C*: an `mf_me` file, and a file with any row for an ME
-    account, are refused and store nothing.
+  - *ME accounts without a cutover*: a file with any row for an ME account is
+    refused and stores nothing. (That `mf_me` files are refused until PR C is only
+    temporary, so its test is in `internal/importer`, not in the locked folder.)
   - *Account ref moved or removed after use*: kv refuses to start.
   - *Period settings changed*: `period` is recalculated.
   - *Foreign money*: stored with `amount_jpy` NULL and counted in the report.

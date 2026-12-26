@@ -313,8 +313,8 @@ are already stored. **[Decided]**
 
 - Two rows are the same when account, date, currency, amount, and normalized
   description are equal: `identity_key` is a hash of these. The date is the date of
-  use when the file has two dates. Normalizing makes full-width and half-width
-  letters and all spaces equal, and nothing else.
+  use when the file has two dates. Normalizing ignores spaces and the
+  difference between full-width and half-width characters, and nothing else.
 - For each key, kv counts `k` rows in the new file and `m` stored rows, and adds
   `k − m` rows if `k > m`, otherwise none. So two equal purchases in one file are
   both stored, and a purchase is not stored again next week. To choose which rows
