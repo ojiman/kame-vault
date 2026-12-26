@@ -159,6 +159,10 @@ func TestVerifyNothing(t *testing.T) {
 	if _, err := migrate.Verify(w.store, filepath.Join(w.dir, "no such folder")); err == nil {
 		t.Error("a folder that does not exist passed")
 	}
+	// One side is enough for a comparison.
+	if r := w.verify(october)["2026-10"]; r.Missing != 1 || r.Extra != 0 || r.Changed != 0 {
+		t.Errorf("nothing is stored: %+v, want 1 missing", r)
+	}
 }
 
 // Asset totals: one value for each day and class. The first import wins.
@@ -238,7 +242,7 @@ func TestMigrationCommands(t *testing.T) {
 		t.Errorf("kv verify with a difference: exit code %d: %s", code, out)
 	}
 	for _, difference := range []string{"2 missing", "3 extra", "1 changed"} {
-		if !strings.Contains(out, difference) {
+		if !hasWords(out, difference) {
 			t.Errorf("kv verify does not say %q: %s", difference, out)
 		}
 	}

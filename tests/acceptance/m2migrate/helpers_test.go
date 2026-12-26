@@ -20,6 +20,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -291,7 +292,12 @@ func (w *world) putInInbox(files ...file) {
 // load imports one file from outside the data folder.
 func (w *world) load(f file) importer.FileReport {
 	w.t.Helper()
-	reports, err := importer.Files(w.store, []string{w.writeAt(w.t.TempDir(), f, exported)}, w.options)
+	return w.loadAt(f, exported)
+}
+
+func (w *world) loadAt(f file, at time.Time) importer.FileReport {
+	w.t.Helper()
+	reports, err := importer.Files(w.store, []string{w.writeAt(w.t.TempDir(), f, at)}, w.options)
 	if err != nil || len(reports) != 1 {
 		w.t.Fatalf("import %s: %d reports, %v", f.name, len(reports), err)
 	}
@@ -350,10 +356,15 @@ func want(t *testing.T, r importer.FileReport, inserted, stored, different, skip
 	}
 }
 
+// hasWords is strings.Contains for whole words: "12 rows" does not have "2 rows".
+func hasWords(text, words string) bool {
+	return regexp.MustCompile(`\b` + regexp.QuoteMeta(words) + `\b`).MatchString(text)
+}
+
 // wantRefused checks that a file was refused for the right reason.
 func wantRefused(t *testing.T, r importer.FileReport, reason string) {
 	t.Helper()
-	if r.Status != importer.Refused || !strings.Contains(r.Reason, reason) {
+	if r.Status != importer.Refused || !hasWords(r.Reason, reason) {
 		t.Errorf("%s: status %d, reason %q; want it refused with %q", r.File, r.Status, r.Reason, reason)
 	}
 }

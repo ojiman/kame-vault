@@ -79,7 +79,8 @@ func TestConfirm(t *testing.T) {
 }
 
 // The user exported November twice. The first file lacks the last purchase. Both
-// have the same name, so only the import shows which one was confirmed.
+// have the same name, so only the import shows which one was confirmed. The time of
+// the files does not matter, because copying a file changes it.
 func TestConfirmWhichFile(t *testing.T) {
 	first := meFile("2026-11", novemberRows()[0], novemberRows()[2])
 	for name, c := range map[string]struct {
@@ -92,21 +93,37 @@ func TestConfirmWhichFile(t *testing.T) {
 		"the inbox before an import":            {[]file{first}, []file{november}, november, first},
 		"the inbox, not the longest file":       {[]file{november}, []file{first}, first, november},
 	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld(t, with(""))
-			w.mustLoad(c.imported...)
-			w.mustReopen(with("2026-11"))
-			w.putInInbox(c.inInbox...)
-			w.confirm()
-			w.options.Again = true // some of them are imported already
-			wantRefused(t, w.load(c.other), "kv migrate confirm")
-			if r := w.load(c.confirmed); r.Status != importer.Imported {
-				t.Errorf("the confirmed file: status %d, reason %q", r.Status, r.Reason)
-			}
-			w.mustLoad(newCard)
-			w.wantRows(migrated[0], migrated[2], migrated[3], migrated[4], migrated[5])
-			w.wantSources()
-		})
+		for age, otherTime := range map[string]time.Time{
+			"older": exported.Add(24 * time.Hour), "newer": exported.Add(-24 * time.Hour),
+		} {
+			t.Run(name+", "+age+" than the other", func(t *testing.T) {
+				at := func(f file) time.Time {
+					if f == c.other {
+						return otherTime
+					}
+					return exported
+				}
+				w := newWorld(t, with(""))
+				for _, f := range c.imported {
+					if r := w.loadAt(f, at(f)); r.Status != importer.Imported {
+						t.Fatalf("status %d, reason %q", r.Status, r.Reason)
+					}
+				}
+				w.mustReopen(with("2026-11"))
+				for _, f := range c.inInbox {
+					w.writeAt(filepath.Join(w.dir, "inbox"), f, at(f))
+				}
+				w.confirm()
+				w.options.Again = true // some of them are imported already
+				wantRefused(t, w.loadAt(c.other, at(c.other)), "kv migrate confirm")
+				if r := w.load(c.confirmed); r.Status != importer.Imported {
+					t.Errorf("the confirmed file: status %d, reason %q", r.Status, r.Reason)
+				}
+				w.mustLoad(newCard)
+				w.wantRows(migrated[0], migrated[2], migrated[3], migrated[4], migrated[5])
+				w.wantSources()
+			})
+		}
 	}
 }
 
@@ -273,17 +290,20 @@ func TestCutoverBeforeStoredRows(t *testing.T) {
 	startsOn20.startDay, startsOn20.shift = 20, "none" // 2026-11 now ends on 19 November
 	noShift := with("2026-11")
 	noShift.shift = "none" // 2026-11 starts on 25 October, after a stored row; the cutover date is the same
+	// Its only row fits all these rules, so the stored rows have to be checked.
+	fits := meFile("2026-11", novemberRows()[2])
 	for name, c := range map[string]struct {
-		files []file
-		o     settings
+		o       settings
+		inInbox []file
 	}{
-		"a later period is stored":     {[]file{october, november}, with("2026-10")},
-		"other ME rule, row too late":  {[]file{october, november}, startsOn20},
-		"other ME rule, row too early": {[]file{october, november}, noShift},
+		"a later period is stored":     {with("2026-10"), nil},
+		"other ME rule, row too late":  {startsOn20, []file{fits}},
+		"other ME rule, row too early": {noShift, []file{fits}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t, with(""))
-			w.mustLoad(c.files...)
+			w.mustLoad(october, november)
+			w.putInInbox(c.inInbox...)
 			before := w.rows()
 			w.mustReopen(c.o)
 			if _, err := migrate.Confirm(w.store); err == nil {
