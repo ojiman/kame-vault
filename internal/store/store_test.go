@@ -340,3 +340,36 @@ func TestOneLineIsOfferedOnce(t *testing.T) {
 		t.Errorf("%d matched rows, want none", n)
 	}
 }
+
+// This kv read kv.json, then the user moved a ref and another kv took that over.
+// The old settings must not come back when this kv opens the database.
+func TestOldSettingsDoNotComeBack(t *testing.T) {
+	dir := t.TempDir()
+	settings := func(account string) *config.Config {
+		text := `{"accounts": [
+			{"id": "a", "name": "A", "kind": "card", "currency": "JPY"},
+			{"id": "b", "name": "B", "kind": "card", "currency": "JPY"}],
+			"account_refs": [{"plugin": "test", "ref": "A", "account": "` + account + `"}]}`
+		if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	old := settings("a")
+	current := open(t, dir, settings("b"))
+	if s, err := Open(dir, old); err == nil {
+		s.Close()
+		t.Error("old settings were taken over")
+	}
+	if _, err := load(current, "1", buy(2, "X")); err != nil {
+		t.Fatal(err)
+	}
+	txs, err := current.Transactions()
+	if err != nil || len(txs) != 1 || txs[0].Account != "b" {
+		t.Errorf("%+v, %v", txs, err)
+	}
+}

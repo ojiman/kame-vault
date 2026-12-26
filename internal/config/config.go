@@ -28,6 +28,8 @@ type Config struct {
 	AccountRefs []AccountRef
 	Period      period.Rule
 	Fingerprint string // changes with every change of the file
+
+	path string // empty if it was not read from a file
 }
 
 // Account is one account of the user.
@@ -64,7 +66,8 @@ var (
 // Load reads and checks kv.json in dataDir. Unknown keys are an error, so that
 // a typing mistake is not ignored. The error lists every problem that was found.
 func Load(dataDir string) (*Config, error) {
-	data, err := os.ReadFile(filepath.Join(dataDir, FileName))
+	path := filepath.Join(dataDir, FileName)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the settings: %w", err)
 	}
@@ -72,7 +75,28 @@ func Load(dataDir string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", FileName, err)
 	}
+	cfg.path = path
 	return cfg, nil
+}
+
+// CheckCurrent fails if the file has changed since Load.
+func (c *Config) CheckCurrent() error {
+	if c.path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(c.path)
+	if err != nil {
+		return fmt.Errorf("cannot read the settings: %w", err)
+	}
+	if fingerprint(data) != c.Fingerprint {
+		return fmt.Errorf("%s was changed just now; nothing was stored, please start kv again", FileName)
+	}
+	return nil
+}
+
+func fingerprint(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func parse(data []byte) (*Config, error) {
@@ -156,6 +180,6 @@ func parse(data []byte) (*Config, error) {
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
-	sum := sha256.Sum256(data)
-	return &Config{file.Accounts, file.AccountRefs, rule, hex.EncodeToString(sum[:])}, nil
+	return &Config{Accounts: file.Accounts, AccountRefs: file.AccountRefs, Period: rule,
+		Fingerprint: fingerprint(data)}, nil
 }

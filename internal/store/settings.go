@@ -14,6 +14,11 @@ const migrationPlugin = "mf_me"
 // takeOver copies the accounts and account refs from kv.json into the database,
 // and calculates periods again if the period settings changed.
 func takeOver(tx *sql.Tx, cfg *config.Config) error {
+	// Another kv may have taken over a newer file since this one was read. Now
+	// that tx has the write lock, no other kv can do that until it commits.
+	if err := cfg.CheckCurrent(); err != nil {
+		return err
+	}
 	type key struct{ plugin, ref string }
 	now := map[key]string{}
 	for _, r := range cfg.AccountRefs {

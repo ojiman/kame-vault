@@ -390,7 +390,9 @@ writes (an error, a remark) can have contents of the file, so kv shows it only t
 person at a terminal. Otherwise it says only which line it is. **[Builder]**
 
 **Settings and running programs.** A kv that is still running with an older `kv.json`
-than the one taken over last stores nothing and says so. **[Builder]**
+than the one taken over last stores nothing and says so. When kv takes over
+`kv.json`, it checks under the write lock that the file is still the one it read, so
+old settings never come back. **[Builder]**
 
 **Account refs stay fixed once used.** After an import has used a ref, kv refuses
 a `kv.json` that removes it or points it to another account: the same rows would

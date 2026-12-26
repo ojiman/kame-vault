@@ -74,7 +74,9 @@ used, so nothing here blocks these.
 - ME periods need the holiday calendar, which does not reach 2099. Tests that
   need a period use dates inside the calendar, with names like `EXAMPLE STORE`.
 - Errors and reports name files, lines, and counts, never amounts or
-  descriptions. Only `kv matched list` shows them, because the user has to decide.
+  descriptions. `kv matched list` shows them, because the user has to decide. What a
+  plugin writes about a problem can have them too, so only a person at a terminal
+  sees it (§6.4).
 - `internal/config/`, `internal/store/`, `internal/importer/`, and
   `internal/migrate/` are added to `CODEOWNERS`: they decide what is counted. So are
   `internal/cli/` and `cmd/kv/`: they decide what works without a person.
