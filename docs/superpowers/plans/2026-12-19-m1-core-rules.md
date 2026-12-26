@@ -10,17 +10,9 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-19-product-design.md`
 
-## Roadmap (one plan per milestone, written when the milestone starts)
+## Roadmap
 
-| Milestone | Delivers | Design sections |
-|---|---|---|
-| **M1 Core rules** (this plan) | period, money, pluginkit, plugin safety check, `mf_me` plugin | §5, §6.5 (conversion), §7 |
-| M2 Store and import | SQLite schema, import pipeline, duplicates, ME migration with cutover, `kv verify` ([plan](2026-12-26-m2-store-import.md)) | §6.1–§6.4, §6.7, §9 |
-| M3 CLI for the regular routine | review, category tree and mapping, categorize and learned rules, balances, FX, share flow, agent mode, skills | §6.6, §6.8, §8, §11 |
-| M4 Web views | V0–V4 and V6, three write actions, owner's key, cross-site and Host checks | §10, §6.6, §6.8, §6.9 |
-| M5 First institution plugins | `smbc_card`, `sony_bank`, `nomura`, from the owner's `csv-shape.py` output | §5.5 |
-
-M2 makes the ME history usable; it is the next priority after M1.
+Moved to [docs/roadmap.md](../../roadmap.md).
 
 ## Global Constraints
 
