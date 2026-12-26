@@ -44,7 +44,7 @@ Found while planning. Each one closes a gap in the spec.
    the one imported last for that period.
 4. **Files leave the inbox** only when their contents are committed and archived;
    an interrupted run is finished by the next one (§6.4).
-5. **The gap warning stays until a file closes the gap** (§6.7).
+5. **The gap warning stays until every missing day is covered** (§6.7).
 6. **Verify compares row by row**, so errors cannot cancel out (§6.7).
 7. **The same purchase held in two files** is not kept twice by accident (§6.4).
 8. **An account ref that was used cannot be moved** to another account (§6.4).
@@ -127,7 +127,10 @@ real card plugin comes in M5.
     files the second is held; `Keep` stores it, `Drop` does not, and neither can
     be done twice.
   - *One purchase held in two files*: after one is kept, keeping the other is
-    refused without `also`. Two held rows of the same file can both be kept.
+    refused without `also`, also when it was held only after that. Two held rows of
+    the same file can both be kept.
+  - *Stored in the meantime*: A stores one purchase, B holds a second one, C has
+    both and stores the second. Keeping the row from B is refused without `also`.
   - *Any order*: the same files in every order give the same stored rows.
   - *Not duplicates*: same amount in another currency, account, or date.
   - *Same shop, written differently* only in full-width or half-width letters or
@@ -159,8 +162,8 @@ real card plugin comes in M5.
 - [ ] **Task 2: Config and store.** Schema v1: `accounts`, `account_refs`,
   `import_batches` (with coverage and file time), `transactions` (with
   `source_*` and `identity_key`), `held_rows`, `asset_class_snapshots`, and the
-  first date of each account in each file (for the gap warning). An account that
-  has rows cannot disappear from `kv.json`. A database from a newer
+  first and last date of each account in each file (for the gap warning). An
+  account that has rows cannot disappear from `kv.json`. A database from a newer
   kv is refused.
 - [ ] **Task 3: Import and CLI.** Archive, choose plugin, parse, find duplicates,
   store, report. `kv import`, `kv held`, `kv config check`. Commands for a person
@@ -175,11 +178,15 @@ real card plugin comes in M5.
     stored value directly.
   - *The rule for ME accounts*: tried from every side, always refused with nothing
     changed: cutover label before stored ME rows; ME period rule changed so that
-    a stored row falls on or after the cutover; an account that becomes an ME
-    account when it already has rows from a new source; keeping a held row.
+    a stored row falls on or after the cutover; keeping a held row; a new `mf_me`
+    ref for an account that already has rows from a new source. The last one stops
+    when kv opens the database, and the new ref is not stored.
   - *Period settings changed*: `source_period` stays as it is.
-  - *Gap warning*: repeated for a second later file, gone after a file that starts
-    on or before `cutover_date`, also if all its earlier rows are skipped.
+  - *Gap warning*, cutover on the 25th, first file from the 28th: repeated for a
+    later file; still there after a file for the 20th to the 24th, and after one
+    for the 20th to the 25th; gone after one for the 20th to the 27th. The same
+    without `Coverage`, as far as §6.7 says it can be checked. Same result in any
+    order.
   - *Boundary*: the day before `cutover_date` comes only from ME, the day itself
     only from the new file.
   - *ME asset totals*: same value again → already stored; another value →
