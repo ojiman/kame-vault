@@ -31,7 +31,8 @@
       "Edit(/.claude/hooks/**)",
       "Edit(/.githooks/**)",
       "Edit(/scripts/check.sh)",
-      "Edit(/tests/acceptance/m1/**)"
+      "Edit(/tests/acceptance/m1/**)",
+      "Edit(/tests/acceptance/m2import/**)"
     ]
   },
   "sandbox": {
