@@ -194,7 +194,7 @@ real card plugin comes in M5.
 
 ### PR C: Migration
 
-- [ ] **Task 4: Acceptance tests and stubs.** `tests/acceptance/m2migrate/`. Owner
+- [x] **Task 4: Acceptance tests and stubs.** `tests/acceptance/m2migrate/`. Owner
   review, then lock.
   - Every case in the "Migration" row of design §13, except the two that need
     M3 or M4 actions (a rule, leaving a row out); for these the test changes the
@@ -222,8 +222,8 @@ real card plugin comes in M5.
     flag changed, two amounts changed so that the sum stays the same, a row
     replaced by one with another ID and the same amount.
   - *Verify output*: no amount, description, account name, or path in it.
-- [ ] **Task 5: Cutover, confirm, verify.** As in §6.7.
-- [ ] **Task 6: Setup guide.** `docs/setup.md`: example `kv.json`, a trial run in a
+- [x] **Task 5: Cutover, confirm, verify.** As in §6.7.
+- [ ] **Task 6: Setup guide.** `docs/setup.md` (written; the owner's trial is open): example `kv.json`, a trial run in a
   throwaway data folder, and the real migration. Then the owner runs the trial
   with their own export.
 

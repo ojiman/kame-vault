@@ -49,13 +49,13 @@ type FileReport struct {
 	SkippedByCutover int
 
 	NotConverted   int   // inserted rows without a yen amount
-	DifferentLines []int // where the Different rows are in the file
+	DifferentLines []int // the lines of the Different rows, each line once
 	Warnings       []string
 	Reason         string // why the file was refused
 
 	// Gaps are days after the cutover that no file covers, for the ME accounts in
 	// this file. They are there with every import until all days are covered.
-	Gaps []Gap
+	Gaps []store.Gap
 	// Unchecked are ME accounts in this file where no file says which days it
 	// covers. For them, only the days before the first row can be a gap.
 	Unchecked []string
@@ -63,12 +63,6 @@ type FileReport struct {
 	// FromPlugin is what the plugin itself wrote. It can have contents of the
 	// file, so it is for a person only. All other texts have none.
 	FromPlugin []string
-}
-
-// Gap is a range of days without data.
-type Gap struct {
-	Account string // account ID
-	Days    pluginkit.DateRange
 }
 
 // Files imports the given files. The files stay where they are. In a dry run,
@@ -159,7 +153,7 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 	}
 	res, err := s.Import(store.ImportFile{
 		PluginID: p.Info().ID, Name: f.name, SHA256: f.sha256(), Time: f.time, Result: result,
-		DryRun: o.DryRun, Again: o.Again,
+		InInbox: InboxMEFile(s), DryRun: o.DryRun, Again: o.Again,
 	}, func() error { return archive(s.Dir(), f) })
 	if refusal := (store.Refusal{}); errors.As(err, &refusal) {
 		return refused(refusal.Reason)
@@ -174,6 +168,7 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 	report.Status = Imported
 	report.Batch = res.Batch
 	report.Inserted, report.AlreadyStored, report.Different = res.Inserted, res.AlreadyStored, res.Different
+	report.SkippedByCutover, report.Gaps, report.Unchecked = res.Skipped, res.Gaps, res.Unchecked
 	report.NotConverted, report.DifferentLines = res.NotConverted, res.DifferentLines
 	for _, w := range result.Warnings {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("line %d: the plugin has a remark", w.Line))
@@ -182,13 +177,12 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 	return report, nil
 }
 
-// notYet is refused until the migration rules exist (M2, PR C). Without a cutover,
-// the same purchases could come in from two sources.
-const notYet = "mf_me"
+// headSize is how much of a file a plugin gets to recognize it.
+const headSize = 4096
 
 func choosePlugin(f file, o Options) (pluginkit.Plugin, error) {
 	var found []pluginkit.Plugin
-	head := f.data[:min(len(f.data), 4096)]
+	head := f.data[:min(len(f.data), headSize)]
 	for _, p := range o.Plugins {
 		if o.PluginID == p.Info().ID || o.PluginID == "" && p.Detect(f.name, head) {
 			found = append(found, p)
@@ -205,8 +199,6 @@ func choosePlugin(f file, o Options) (pluginkit.Plugin, error) {
 		return nil, errors.New("no plugin can read this file")
 	case len(found) > 1:
 		return nil, fmt.Errorf("more than one plugin can read this file: %q; choose one with --plugin", ids)
-	case ids[0] == notYet:
-		return nil, fmt.Errorf("%s files cannot be imported yet", notYet)
 	}
 	return found[0], nil
 }

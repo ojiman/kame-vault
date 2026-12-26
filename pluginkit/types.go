@@ -53,6 +53,11 @@ func (p Period) String() string { return fmt.Sprintf("%04d-%02d", p.Year, p.Mont
 // Next returns the following label.
 func (p Period) Next() Period { return p.add(1) }
 
+// Before reports whether p is earlier than q.
+func (p Period) Before(q Period) bool {
+	return p.Year < q.Year || p.Year == q.Year && p.Month < q.Month
+}
+
 // Prev returns the preceding label.
 func (p Period) Prev() Period { return p.add(-1) }
 

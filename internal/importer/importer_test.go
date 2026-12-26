@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/encoding/japanese"
+
 	"github.com/ojiman/kame-vault/internal/config"
 	"github.com/ojiman/kame-vault/internal/store"
 	"github.com/ojiman/kame-vault/pluginkit"
-	"github.com/ojiman/kame-vault/plugins/mfme"
 )
 
 // lines is a plugin for made-up files: every line is the name of a shop. The
@@ -94,21 +95,47 @@ func shops(t *testing.T, s *store.Store) string {
 	return strings.Join(out, " ")
 }
 
-// Only until the migration rules exist (M2, PR C).
-func TestMEFilesAreRefusedForNow(t *testing.T) {
-	s, o := newStore(t)
-	o.Plugins = []pluginkit.Plugin{mfme.New()}
-	path := filepath.Join(t.TempDir(), "mf_cf_2026-11.csv")
-	write(t, path, "x")
-	for _, id := range []string{"", "mf_me"} {
-		o.PluginID = id
-		reports, err := Files(s, []string{path}, o)
-		if err != nil || len(reports) != 1 || reports[0].Status != Refused {
-			t.Errorf("plugin %q: %+v, %v", id, reports, err)
-		}
+const meHeader = `"計算対象","日付","内容","金額（円）","保有金融機関","大項目","中項目","メモ","振替","ID"` + "\n"
+
+func sjis(t *testing.T, text string) string {
+	t.Helper()
+	out, err := japanese.ShiftJIS.NewEncoder().String(text)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(mustReport(t, s, path, o).Reason, "yet") {
-		t.Error("the reason does not say that it is only for now")
+	return out
+}
+
+// kv looks for ME files between everything else that is in the inbox. A broken one
+// must not be passed over, because it can be the file of the cutover period.
+func TestMEFilesInTheInbox(t *testing.T) {
+	s, _ := newStore(t)
+	find := InboxMEFile(s)
+	november := pluginkit.Period{Year: 2026, Month: 11}
+	inbox := filepath.Join(s.Dir(), inboxDir)
+	if err := os.RemoveAll(inbox); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := find(november); f != nil || err != nil {
+		t.Errorf("no inbox: %+v, %v", f, err)
+	}
+	if err := os.MkdirAll(filepath.Join(inbox, "mf_cf_2026-11.csv.folder"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(inbox, "card.csv"), "x")
+	write(t, filepath.Join(inbox, ".mf_cf_2026-11.csv"), "x")
+	write(t, filepath.Join(inbox, "mf_cf_2026-10.csv"), sjis(t, meHeader))
+	if f, err := find(november); f != nil || err != nil {
+		t.Errorf("other files: %+v, %v", f, err)
+	}
+	write(t, filepath.Join(inbox, "mf_cf_2026-11.csv"), sjis(t, meHeader))
+	if f, err := find(november); err != nil || f == nil || f.Name != "mf_cf_2026-11.csv" || f.Result == nil {
+		t.Errorf("%+v, %v", f, err)
+	}
+	write(t, filepath.Join(inbox, "mf_cf_2026-10.csv"), sjis(t, meHeader+`"1","SECRET","","","","","","","",""`+"\n"))
+	if f, err := find(november); f != nil || err == nil || !strings.Contains(err.Error(), "mf_cf_2026-10.csv: line 2") ||
+		strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), s.Dir()) {
+		t.Errorf("broken file: %+v, %v", f, err)
 	}
 }
 

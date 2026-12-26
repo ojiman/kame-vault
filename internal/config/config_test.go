@@ -36,6 +36,11 @@ func TestProblems(t *testing.T) {
 		"closed too early":   {with(`"opened_at": "2026-11-02", "closed_at": "2026-11-01"`), "before opened_at"},
 		"ref without plugin": {`{"accounts": [` + account + `], "account_refs": [{"ref": "R", "account": "a"}]}`, "plugin or ref"},
 		"start day 0":        {`{"period": {"start_day": 0}}`, "start day"},
+		"ME start day":       {`{"migration": {"me_period": {"shift": "none"}}}`, "start day"},
+		"ME shift":           {`{"migration": {"me_period": {"start_day": 25}}}`, "shift"},
+		"cutover alone":      {`{"migration": {"cutover": "2026-11"}}`, "me_period"},
+		"cutover is a day":   {`{"migration": {"me_period": {"start_day": 25, "shift": "none"}, "cutover": "2026-11-25"}}`, "YYYY-MM"},
+		"cutover too late":   {`{"migration": {"me_period": {"start_day": 25, "shift": "none"}, "cutover": "2099-11"}}`, "calendar"},
 	} {
 		if _, err := parse([]byte(c.text)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", name, err)

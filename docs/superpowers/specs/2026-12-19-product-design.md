@@ -266,6 +266,7 @@ The earlier data model stays, with these changes.
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Entered by hand or read from a bank CSV. |
 | `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts. The archive path follows from the hash and the name |
 | `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
+| `cutover` | what `kv migrate confirm` stored (6.7): the ME period, the ME period rule, the date, the SHA-256 of the ME file, and if it is locked |
 | `share_runs`, `share_items` | approved share runs (8): run ID, created, state; item ID → original description |
 | `matched_rows` | rows not added because an equal row is stored (6.4): batch, line, parsed values, `added_at` when the user added it anyway |
 
@@ -513,7 +514,9 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     If any of these changes (for example the ME period rule in `kv.json`), the
     confirmation no longer counts and the import asks again.
   - The ME file of that period is the one in the inbox, or else the one that was
-    imported last for that period. If there is none, kv refuses to confirm.
+    imported last for that period. If there is none, kv refuses to confirm. It also
+    refuses if a row of the file is outside the period, because then the ME period
+    rule in `kv.json` is wrong. This has to be noticed before the cutover is locked.
   - **The cutover cannot be before ME rows that are already stored.** ME files can
     be imported while no cutover is set. `kv migrate confirm` checks every stored
     `mf_me` row: its `source_period` is not after the label, and its date is
@@ -524,15 +527,16 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     separate data folder.
   - **The cutover is locked after first use.** Once any import that applied
     the cutover has been committed, kv refuses to start with a different
-    cutover label, ME period rule, or `cutover_date`, and `kv migrate confirm`
-    refuses to confirm a new one. Rows already imported were filtered with the
+    cutover label or ME period rule, and `kv migrate confirm` refuses to confirm
+    a new one. The stored `cutover_date` stays, also if a newer holiday calendar
+    would give another day. Rows already imported were filtered with the
     old date, and there is no cross-source matching, so a change could count
     transactions twice. In v1 the only way to change it is to start again
     from an empty database. Without a
     valid confirmation, `kv import` refuses to apply a cutover;
   - as a safety net, if the cutover file's modification time is before
-    `cutover_date`, the import stops (the file was certainly exported too
-    early). A later time is not proof, because copying a file changes it.
+    `cutover_date` (in Japanese time), kv refuses to confirm it (the file was
+    certainly exported too early), so no import can use it. A later time is not proof, because copying a file changes it.
 - **No gap on the new side.** For each account with ME history, the import
   report warns when the new source's first row (or the plugin's `Coverage`
   start) is after `cutover_date`, so the user can download an earlier file. It

@@ -52,7 +52,8 @@ type Store struct {
 	db   *sql.DB
 	rule period.Rule
 
-	fingerprint string // of the kv.json that rule comes from
+	migration   config.Migration
+	fingerprint string // of the kv.json that rule and migration come from
 }
 
 // Open opens the database in dataDir, or creates it, and takes over changed
@@ -84,7 +85,7 @@ func Open(dataDir string, cfg *config.Config) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{dir: dir, db: db, rule: cfg.Period, fingerprint: cfg.Fingerprint}
+	s := &Store{dir: dir, db: db, rule: cfg.Period, migration: cfg.Migration, fingerprint: cfg.Fingerprint}
 	err = s.inTx(func(tx *sql.Tx) error {
 		if err := migrate(tx); err != nil {
 			return err
@@ -171,13 +172,13 @@ func migrate(tx *sql.Tx) error {
 func (s *Store) Transactions() ([]Transaction, error) {
 	rows, err := s.db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
 		description, memo, period, is_transfer, include_in_totals, source_is_transfer,
-		source_in_totals, source_category, plugin_id, coalesce(external_id, ''),
+		source_in_totals, source_category, coalesce(source_period, ''), plugin_id, coalesce(external_id, ''),
 		import_batch_id, source_line FROM transactions ORDER BY id`)
 	return collect(rows, err, func(rows *sql.Rows) (t Transaction, err error) {
 		var date, period string
 		err = rows.Scan(&t.ID, &t.Account, &date, &t.Amount.Minor, &t.Amount.Currency, &t.AmountJPY,
 			&t.Description, &t.Memo, &period, &t.IsTransfer, &t.IncludeInTotals, &t.SourceIsTransfer,
-			&t.SourceInTotals, &t.SourceCategory, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line)
+			&t.SourceInTotals, &t.SourceCategory, &t.SourcePeriod, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line)
 		if err != nil {
 			return t, err
 		}
@@ -197,7 +198,34 @@ type AssetTotal struct {
 }
 
 // AssetTotals returns all stored asset totals by date and class.
-func (s *Store) AssetTotals() ([]AssetTotal, error) { return nil, errors.New("not implemented") }
+func (s *Store) AssetTotals() ([]AssetTotal, error) {
+	rows, err := s.db.Query("SELECT date, asset_class, amount_jpy FROM asset_class_snapshots ORDER BY date, asset_class")
+	return collect(rows, err, func(rows *sql.Rows) (a AssetTotal, err error) {
+		var date string
+		if err := rows.Scan(&date, &a.Class, &a.AmountJPY); err != nil {
+			return a, err
+		}
+		a.Date, err = parseDate(date)
+		return a, err
+	})
+}
+
+// MERefs returns the account ID for every account name in ME.
+func (s *Store) MERefs() (map[string]string, error) {
+	refs := map[string]string{}
+	rows, err := s.db.Query("SELECT ref, account_id FROM account_refs WHERE plugin_id = ?", migrationPlugin)
+	_, err = collect(rows, err, func(rows *sql.Rows) (ref string, err error) {
+		var account string
+		err = rows.Scan(&ref, &account)
+		refs[ref] = account
+		return ref, err
+	})
+	return refs, err
+}
+
+// CutoverLabel is the last ME period that is used, by kv.json. It is nil if none
+// is set.
+func (s *Store) CutoverLabel() *pluginkit.Period { return s.migration.Cutover }
 
 // SetIncludeInTotals is the user's decision to count a transaction or not.
 func (s *Store) SetIncludeInTotals(id int64, include bool) error {
