@@ -7,9 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/ojiman/kame-vault/internal/importer"
 	"github.com/ojiman/kame-vault/pluginkit"
@@ -103,8 +101,20 @@ func TestWhichPlugin(t *testing.T) {
 	w := newWorld(t)
 	want(t, w.load("unknown.csv", buy(1, 500, "EXAMPLE STORE")), importer.Refused, 0, 0, 0)
 
-	// Two plugins can read the file. kv does not pick one, whatever their order.
+	// Each of two plugins could import the file alone. kv does not pick one,
+	// whatever their order.
+	refs := strings.Replace(defaultConfig, `"account_refs": [`, `"account_refs": [
+    {"plugin": "other_card", "ref": "CARD-A", "account": "card_a"},`, 1)
+	if err := w.reopen(refs); err != nil {
+		t.Fatal(err)
+	}
 	one, two := card{id: "test_card"}, card{id: "other_card"}
+	w.options.DryRun = true
+	for _, alone := range []card{one, two} {
+		w.options.Plugins = []pluginkit.Plugin{alone}
+		want(t, w.load("card.csv", buy(1, 500, "EXAMPLE STORE")), importer.Imported, 1, 0, 0)
+	}
+	w.options.DryRun = false
 	for _, plugins := range [][]pluginkit.Plugin{{one, two}, {two, one}} {
 		w.options.Plugins = plugins
 		want(t, w.load("card.csv", buy(1, 500, "EXAMPLE STORE")), importer.Refused, 0, 0, 0)
@@ -240,9 +250,9 @@ func TestFileReplacedDuringImport(t *testing.T) {
 	w.wantRows("card_a 2026-11-01 -500 JPY EXAMPLE STORE", "card_a 2026-11-02 -800 JPY EXAMPLE CAFE")
 }
 
-// Two kv processes import at the same time: both have read their file before one
-// of them stores anything. Timing decides what happens after that, so this is
-// tried several times. Tests in internal/store check the critical moment itself.
+// Two kv processes import at the same time. Timing decides how much they overlap,
+// so this is tried several times and only looks at the result. A test in
+// internal/store checks the critical moment itself.
 func TestTwoImportsAtOnce(t *testing.T) {
 	shared := []string{buy(1, 500, "EXAMPLE STORE"), buy(2, 800, "EXAMPLE CAFE")}
 	for name, files := range map[string][2][]string{
@@ -252,24 +262,15 @@ func TestTwoImportsAtOnce(t *testing.T) {
 		for try := range 10 {
 			t.Run(fmt.Sprint(name, " ", try), func(t *testing.T) {
 				w := newWorld(t)
-				var reading atomic.Int32
-				both := make(chan struct{})
-				w.options.Plugins = []pluginkit.Plugin{card{id: "test_card", whileRead: func() {
-					if reading.Add(1) == 2 {
-						close(both)
-					}
-					select {
-					case <-both:
-					case <-time.After(time.Second): // kv lets only one process read: fine
-					}
-				}}}
 				paths := [2]string{w.download("card_1.csv", files[0]...), w.download("card_2.csv", files[1]...)}
+				start := make(chan struct{})
 				var wg sync.WaitGroup
 				for _, path := range paths {
 					s := w.open() // its own connection, like another process
 					wg.Add(1)
 					go func() {
 						defer wg.Done()
+						<-start
 						reports, err := importer.Files(s, []string{path}, w.options)
 						if err != nil {
 							t.Errorf("import: %v", err)
@@ -280,6 +281,7 @@ func TestTwoImportsAtOnce(t *testing.T) {
 						}
 					}()
 				}
+				close(start)
 				wg.Wait()
 				rows := []string{"card_a 2026-11-01 -500 JPY EXAMPLE STORE", "card_a 2026-11-02 -800 JPY EXAMPLE CAFE"}
 				if name == "overlapping files" {

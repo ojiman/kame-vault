@@ -133,12 +133,28 @@ func TestCommandLine(t *testing.T) {
 	kv := func(terminal bool, args ...string) (int, string) {
 		var out bytes.Buffer
 		code := cli.Run(args, cli.Env{DataDir: w.dir, Terminal: terminal, Plugins: w.options.Plugins, Stdout: &out, Stderr: &out})
-		return code, out.String()
+		// Folder names of a test have random digits.
+		return code, strings.NewReplacer(w.downloads, "", w.dir, "").Replace(out.String())
+	}
+	noContents := func(command, out string) {
+		t.Helper()
+		for _, secret := range []string{"98765", "98,765", "SECRET"} {
+			if strings.Contains(out, secret) {
+				t.Errorf("%s shows contents: %s", command, out)
+			}
+		}
+	}
+	refused := func(args ...string) {
+		t.Helper()
+		command := "kv " + args[0] + " without a terminal"
+		code, out := kv(false, args...)
+		if code == 0 {
+			t.Errorf("%s worked", command)
+		}
+		noContents(command, out)
 	}
 	path := w.download("card_1.csv", buy(3, 98765, "SECRET SHOP"))
-	if code, _ := kv(false, "import", path); code == 0 {
-		t.Error("kv import <file> worked without a terminal")
-	}
+	refused("import", path)
 	w.wantRows()
 
 	w.putInInbox("card_0.csv", buy(3, 98765, "SECRET SHOP"))
@@ -147,15 +163,14 @@ func TestCommandLine(t *testing.T) {
 		t.Errorf("kv import --inbox: exit code %d: %s", code, out)
 	}
 	w.wantRows("card_a 2026-11-03 -98765 JPY SECRET SHOP")
-	if strings.Contains(out, "98765") || strings.Contains(out, "98,765") || strings.Contains(out, "SECRET") {
-		t.Errorf("the report shows contents: %s", out)
-	}
+	noContents("kv import --inbox", out)
 
-	// The user decides, so here the contents are shown.
 	next := w.download("card_2.csv", buy(3, 98765, "SECRET SHOP"), buy(4, 700, "EXAMPLE STORE"))
-	if code, out := kv(true, "import", next); code != 0 {
+	code, out = kv(true, "import", next)
+	if code != 0 {
 		t.Errorf("kv import: exit code %d: %s", code, out)
 	}
+	noContents("kv import", out)
 	m := w.matched()
 	if len(m) != 1 {
 		t.Fatalf("%d matched rows, want 1", len(m))
@@ -164,14 +179,11 @@ func TestCommandLine(t *testing.T) {
 
 	// The row exists, so only the missing terminal can be the reason to refuse.
 	before := w.rows()
-	if code, out := kv(false, "matched", "list"); code == 0 || strings.Contains(out, "SECRET") {
-		t.Errorf("kv matched list without a terminal: exit code %d: %s", code, out)
-	}
-	if code, _ := kv(false, "matched", "add", row); code == 0 {
-		t.Error("kv matched add worked without a terminal")
-	}
+	refused("matched", "list")
+	refused("matched", "add", row)
 	w.wantRows(before...)
 
+	// The user decides, so here the contents are shown.
 	if code, out := kv(true, "matched", "list"); code != 0 || !strings.Contains(out, "SECRET SHOP") || !strings.Contains(out, row) {
 		t.Errorf("kv matched list: exit code %d: %s", code, out)
 	}
@@ -184,10 +196,12 @@ func TestCommandLine(t *testing.T) {
 		"card_a 2026-11-04 -700 JPY EXAMPLE STORE",
 	)
 
-	bad := w.download("card_3.csv", "not a row")
-	if code, _ := kv(true, "import", bad); code == 0 {
+	bad := w.download("card_3.csv", "SECRET SHOP,98765")
+	code, out = kv(true, "import", bad)
+	if code == 0 {
 		t.Error("exit code 0 although a file was refused")
 	}
+	noContents("a refused import", out)
 	if code, _ := kv(true, "no-such-command"); code == 0 {
 		t.Error("exit code 0 for an unknown command")
 	}
