@@ -342,21 +342,25 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   - Every balance is shown with its own date.
   - Every total says how old its oldest part is, and which account that is. A
     value more than 14 days older than the date shown is marked as old.
+  - An account **may exist** on a date unless `closed_at` is before the date or
+    `opened_at` is after it. With no `opened_at`, it may exist on any earlier
+    date.
   - After `closed_at` an account is zero and is not marked as old.
-  - An account that is open but has no value yet is named next to the total as
-    "not entered". It is never silently counted as zero. An account with no
-    `opened_at` may already have existed before its first value, so it is named
-    there too.
+  - An account that may exist but has no value on or before the date is named
+    next to the total as "not entered". It is never silently counted as zero.
 - **Net worth** = assets − liabilities, both by the rule above.
-  - If an open liability account has no value on or before the date, or there is
-    no liability account at all, the liabilities are **unknown**, not zero. Then
-    the page shows total assets, leaves net worth empty, and says what is not
-    entered. It never shows assets as net worth.
+  - If any liability account that may exist has no value on or before the date,
+    or if no liability account may exist on it, the liabilities are **unknown**,
+    not zero, unless a no-debt mark covers the date (next point). Then the page
+    shows total assets, leaves net worth empty, and says what is not entered. It
+    never shows assets as net worth.
   - For periods with no debt, the user can say so with
-    `kv balance no-debt <period>`. The page shows it as entered by the user. It
-    fills in only for liability accounts without a value; an entered value always
-    wins. An account with imported rows that are not from the migration needs a
-    real value, so the mark does not count for it.
+    `kv balance no-debt <period>`. The page shows it as entered by the user. On a
+    date in that period it means zero for every liability account without a value,
+    and also when there is no liability account at all. An entered value always
+    wins. The mark does not count for an account that has a row, not from the
+    migration, dated on or before the date shown: that account needs a real
+    value. Rows dated later never change what the mark means.
 - **Unpaid card charges are a liability.** They are never taken out of total
   assets; net worth is shown next to it. **[Decided]**
   - In the first release the user enters the unpaid total from the card
@@ -376,8 +380,13 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   the page. **[Decided]**
   - If an account got no new value between the two dates, the view says "not
     updated" instead of a change of 0.
-  - If an account got its first value between the two dates, the view says so,
-    because the total then grows without any real gain.
+  - **If the two dates do not count the same things, the view says so** next to
+    the change, and names what is on one side only. Otherwise the user would see
+    a gain or a loss that never happened. This is the case when an account got
+    its first value in between, and when one date is before the migration cutover
+    (totals by asset class) and the other after it (accounts). The history line
+    has a visible mark at the cutover and at each first value.
+  - If there is no data at all on the earlier date, no change is shown.
   - kv does not split a change into market moves and money moved in or out. That
     would need every trade and deposit. **[Decided]**
 
@@ -763,8 +772,8 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
-| Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or an open one without a value (net worth empty, account named); closed account (zero); no-debt mark: fills in, loses to an entered value, does not count for an account with imported rows; charges since the last unpaid total are shown and do not change net worth |
-| Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between; closed account |
+| Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or one without a value (net worth empty, account named), also when its `opened_at` is not set and another liability has a value; closed account (zero); no-debt mark: means zero with and without liability accounts, loses to an entered value, does not count for an account with a row on or before the date, still counts when the first row is dated later; charges since the last unpaid total are shown and do not change net worth |
+| Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; held rows shown in two numbers until decided; transfers; same result for any import order; a checked row stays checked after another import |
 | Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written category rule; a row that matches a learned rule and a transfer rule gets both |
 | Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
