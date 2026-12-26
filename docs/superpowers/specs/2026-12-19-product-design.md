@@ -338,7 +338,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   - *not open*: `closed_at` is before the date, or `opened_at` is set and is
     after the date;
   - *known*: open, with a balance snapshot on or before the date (within the
-    same period), or a card with a calculated balance (below);
+    same period). Cards have a stricter rule (below), and only that one counts
+    for them;
   - *unknown*: anything else, **including** an account with no `opened_at` on
     a date before its first snapshot (it may already have existed).
   Liabilities are known when a no-debt mark counts for that period
@@ -359,7 +360,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   assets; net worth is shown next to it. **[Decided]** How the unpaid amount is
   calculated **[Builder]**:
   - The user enters the unpaid total once (`kv balance set`). From that date on,
-    `unpaid = last snapshot + charges − refunds − payments`, all dated after it.
+    `unpaid on day D = last snapshot + charges − refunds − payments`, with only
+    rows dated after the snapshot and up to D.
   - Charges and refunds are the rows of the card account that are not
     transfers: money out is a charge, money in is a refund. Rows the user left
     out of totals count too.
@@ -368,29 +370,36 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     the payment, that row is a transfer on the card account and is ignored here,
     so a payment is never counted twice.
   - Each card names the bank account that pays it (`pays_from` in `kv.json`).
-  - The card is *known* on a date only if nothing is missing in between.
+  - The card is *known* on a day D only if nothing is missing in between.
     Otherwise it is *unknown*, and the page says what to do. All of these must
     be true:
-    - there is a snapshot on or before the date;
+    - there is a snapshot on or before D;
     - the `Coverage` of the imported files, joined together, has no gap from the
-      snapshot to a day in the period of that date. This is checked for the card
-      **and** for its `pays_from` account. A file without `Coverage` does not
-      count here;
-    - every payment row in the card's own file after the snapshot has a payment
-      on the bank side with the same amount, at most 7 days apart. One bank row
-      matches one card row;
-    - no transfer out of a bank account after the snapshot is without a
-      `transfer_account_id`, because it could be a missed payment.
-  - A user whose card files have no `Coverage` can still enter a snapshot in each
-    period, like for any other liability.
+      snapshot **up to and including D**. This is checked for the card **and** for
+      its `pays_from` account. A file without `Coverage` does not count here;
+    - the balance of the `pays_from` account that is used for D is not older than
+      the last payment to the card up to D, also one before the snapshot.
+      Otherwise the paid money would still be in the bank balance while the debt
+      is already gone;
+    - every payment row in the card's own file, after the snapshot and up to D,
+      has a payment on the bank side with the same amount, at most 7 days apart.
+      One bank row matches one card row;
+    - no transfer out of a bank account, after the snapshot and up to D, is
+      without a `transfer_account_id`, because it could be a missed payment.
+  - On the date of a snapshot itself only the condition about the bank balance
+    applies. So a user whose card files have no `Coverage` can enter a snapshot
+    now and then, and sees the net worth of that date.
+  - All balances and snapshots are end-of-day values.
   - A charge can arrive late: dated on or before the snapshot, but imported
     after the snapshot was entered. kv cannot know if the snapshot included it,
     so it does not add it. The import report and the assets page show how many
     such rows there are, and the user can enter a new snapshot.
 - **A no-debt mark never hides a debt or missing data.** The mark is for periods
   that kv has no liability data for, such as migrated history. It does not count
-  for a period if an open liability account has, on or before the end of that
-  period, a snapshot or a row that is not from the migration. For such a period
+  for a period if, on or before the end of that period, there is any sign of a
+  debt on an open liability account: a snapshot, a row of that account, a payment
+  to it on another account, or a transfer out of a bank account with no
+  `transfer_account_id`. Rows from the migration do not count. For such a period
   the normal rules above decide, so an *unknown* card stays unknown. The page
   shows that the mark is not used, and `kv balance no-debt` refuses such a
   period. **[Builder]**
@@ -785,7 +794,7 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
-| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero); card: before the first snapshot (unknown), charges, refunds and payments after it, a row left out of totals still counts, payment listed by both bank and card counted once, gap or missing `Coverage` of the card or of its bank account (unknown), payment in the card file with no bank row (unknown), transfer without the other account (unknown), late charge not added but reported; no-debt mark with a known debt or an unknown card (mark not used); headline shows the latest complete date |
+| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero); card: before the first snapshot (unknown), charges, refunds and payments after it, a row left out of totals still counts, payment listed by both bank and card counted once, gap or missing `Coverage` of the card or of its bank account (unknown), payment in the card file with no bank row (unknown), transfer without the other account (unknown), late charge not added but reported; no-debt mark with a known debt, an unknown card, or only a payment on the bank side (mark not used); card data up to day 20 and bank data up to day 15: known on day 15, unknown on day 16 and 25; card with only a snapshot: known on that date, unknown the day after; bank balance older than a payment to the card, also on the day of a snapshot (unknown); rows after D not counted; headline shows the latest complete date |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between; closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; held rows shown in two numbers until decided; transfers; same result for any import order; a checked row stays checked after another import |
 | Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written category rule; a card payment that matches a learned rule and a transfer rule gets both |
