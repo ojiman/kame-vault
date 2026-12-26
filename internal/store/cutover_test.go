@@ -42,7 +42,7 @@ var december = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 
 func confirm(t *testing.T, s *Store) {
 	t.Helper()
-	if _, _, err := s.ConfirmCutover(inInbox(december)); err != nil {
+	if _, _, err := s.ConfirmCutover(inInbox(december), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -77,7 +77,7 @@ func TestNewCalendarDoesNotMoveTheCutover(t *testing.T) {
 		if !used && !errors.As(err, &Refusal{}) {
 			t.Errorf("not used: %+v, %v", res, err)
 		}
-		c, _, err := s.ConfirmCutover(inInbox(december))
+		c, _, err := s.ConfirmCutover(inInbox(december), nil)
 		if want := map[bool]int{true: 24, false: 25}[used]; err != nil || c.Date.Day != want {
 			t.Errorf("confirmed again: %+v, %v, want day %d", c, err, want)
 		}
@@ -89,10 +89,10 @@ func TestNewCalendarDoesNotMoveTheCutover(t *testing.T) {
 func TestFileTimeIsJapaneseTime(t *testing.T) {
 	midnight := time.Date(2026, 11, 24, 15, 0, 0, 0, time.UTC)
 	s := open(t, t.TempDir(), migrationConfig(t))
-	if _, _, err := s.ConfirmCutover(inInbox(midnight.Add(-time.Second))); err == nil {
+	if _, _, err := s.ConfirmCutover(inInbox(midnight.Add(-time.Second)), nil); err == nil {
 		t.Error("confirmed with a file from the 24th")
 	}
-	if _, _, err := s.ConfirmCutover(inInbox(midnight)); err != nil {
+	if _, _, err := s.ConfirmCutover(inInbox(midnight), nil); err != nil {
 		t.Error(err)
 	}
 }
@@ -100,7 +100,7 @@ func TestFileTimeIsJapaneseTime(t *testing.T) {
 // A wrong ME period rule must be noticed before a card file locks the cutover.
 func TestConfirmChecksTheRowsOfTheFile(t *testing.T) {
 	s := open(t, t.TempDir(), migrationConfig(t))
-	_, _, err := s.ConfirmCutover(inInbox(december, on(2, 10, 23), on(3, 10, 22), on(4, 11, 25)))
+	_, _, err := s.ConfirmCutover(inInbox(december, on(2, 10, 23), on(3, 10, 22), on(4, 11, 25)), nil)
 	if err == nil || !strings.Contains(err.Error(), "2 rows") {
 		t.Errorf("%v", err)
 	}
@@ -191,6 +191,24 @@ func TestSkippedRowsCountForGaps(t *testing.T) {
 		res, err := loadCard(s, "2", next, on(2, 11, 29))
 		if err != nil || len(res.Gaps) != 0 {
 			t.Errorf("%s: %v, %v", name, res.Gaps, err)
+		}
+	}
+}
+
+// The stored cutover date is the border between the ME periods on both sides, also
+// if the holiday calendar of a newer kv has another one.
+func TestNewCalendarAndRowsAtTheBorder(t *testing.T) {
+	november, december11 := pluginkit.Period{Year: 2026, Month: 11}, pluginkit.Period{Year: 2026, Month: 12}
+	for _, c := range []struct {
+		border, day int
+		label       pluginkit.Period
+	}{{24, 23, november}, {24, 24, december11}, {25, 24, november}, {25, 25, december11}, {26, 25, november}, {26, 26, december11}} {
+		cutover := &Cutover{Label: november, Date: pluginkit.Date{Year: 2026, Month: 11, Day: c.border}}
+		for _, p := range []pluginkit.Period{november, december11} {
+			in, err := inMEPeriod(migrationConfig(t).Migration, cutover, p, pluginkit.Date{Year: 2026, Month: 11, Day: c.day})
+			if err != nil || in != (p == c.label) {
+				t.Errorf("border %d, day %d, period %s: %t, %v", c.border, c.day, p, in, err)
+			}
 		}
 	}
 }

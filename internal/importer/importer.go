@@ -4,6 +4,7 @@ package importer
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -51,7 +52,8 @@ type FileReport struct {
 	NotConverted   int   // inserted rows without a yen amount
 	DifferentLines []int // the lines of the Different rows, each line once
 	Warnings       []string
-	Reason         string // why the file was refused
+	Reason         string // why the file was refused; it can name accounts
+	PublicReason   string // the same without account names
 
 	// Gaps are days after the cutover that no file covers, for the ME accounts in
 	// this file. They are there with every import until all days are covered.
@@ -65,6 +67,8 @@ type FileReport struct {
 	FromPlugin []string
 }
 
+const unreadable = "the file cannot be read"
+
 // Files imports the given files. The files stay where they are. In a dry run,
 // each file is compared with what is stored now, not with the other files.
 func Files(s *store.Store, paths []string, o Options) ([]FileReport, error) {
@@ -72,7 +76,7 @@ func Files(s *store.Store, paths []string, o Options) ([]FileReport, error) {
 	for _, path := range paths {
 		f, err := read(path)
 		if err != nil {
-			reports = append(reports, FileReport{File: filepath.Base(path), Reason: "the file cannot be read"})
+			reports = append(reports, FileReport{File: filepath.Base(path), Reason: unreadable, PublicReason: unreadable})
 			continue
 		}
 		r, err := importFile(s, f, o)
@@ -139,7 +143,7 @@ func parseProblem(err error) string {
 func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 	report := FileReport{File: f.name}
 	refused := func(reason string) (FileReport, error) {
-		report.Reason = reason
+		report.Reason, report.PublicReason = reason, reason
 		return report, nil
 	}
 	p, err := choosePlugin(f, o)
@@ -156,7 +160,8 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 		InInbox: InboxMEFile(s), DryRun: o.DryRun, Again: o.Again,
 	}, func() error { return archive(s.Dir(), f) })
 	if refusal := (store.Refusal{}); errors.As(err, &refusal) {
-		return refused(refusal.Reason)
+		report.Reason, report.PublicReason = refusal.Reason, cmp.Or(refusal.Public, refusal.Reason)
+		return report, nil
 	}
 	if err != nil {
 		return report, fmt.Errorf("%s: %w", f.name, err)

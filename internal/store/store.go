@@ -169,11 +169,18 @@ func migrate(tx *sql.Tx) error {
 }
 
 // Transactions returns every stored transaction in the order it was stored.
-func (s *Store) Transactions() ([]Transaction, error) {
-	rows, err := s.db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
+func (s *Store) Transactions() ([]Transaction, error) { return transactions(s.db, "") }
+
+// querier is a database or a transaction.
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func transactions(db querier, where string, args ...any) ([]Transaction, error) {
+	rows, err := db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
 		description, memo, period, is_transfer, include_in_totals, source_is_transfer,
 		source_in_totals, source_category, coalesce(source_period, ''), plugin_id, coalesce(external_id, ''),
-		import_batch_id, source_line FROM transactions ORDER BY id`)
+		import_batch_id, source_line FROM transactions `+where+` ORDER BY id`, args...)
 	return collect(rows, err, func(rows *sql.Rows) (t Transaction, err error) {
 		var date, period string
 		err = rows.Scan(&t.ID, &t.Account, &date, &t.Amount.Minor, &t.Amount.Currency, &t.AmountJPY,
@@ -198,8 +205,10 @@ type AssetTotal struct {
 }
 
 // AssetTotals returns all stored asset totals by date and class.
-func (s *Store) AssetTotals() ([]AssetTotal, error) {
-	rows, err := s.db.Query("SELECT date, asset_class, amount_jpy FROM asset_class_snapshots ORDER BY date, asset_class")
+func (s *Store) AssetTotals() ([]AssetTotal, error) { return assetTotals(s.db) }
+
+func assetTotals(db querier) ([]AssetTotal, error) {
+	rows, err := db.Query("SELECT date, asset_class, amount_jpy FROM asset_class_snapshots ORDER BY date, asset_class")
 	return collect(rows, err, func(rows *sql.Rows) (a AssetTotal, err error) {
 		var date string
 		if err := rows.Scan(&date, &a.Class, &a.AmountJPY); err != nil {
@@ -210,22 +219,35 @@ func (s *Store) AssetTotals() ([]AssetTotal, error) {
 	})
 }
 
-// MERefs returns the account ID for every account name in ME.
-func (s *Store) MERefs() (map[string]string, error) {
-	refs := map[string]string{}
-	rows, err := s.db.Query("SELECT ref, account_id FROM account_refs WHERE plugin_id = ?", migrationPlugin)
-	_, err = collect(rows, err, func(rows *sql.Rows) (ref string, err error) {
-		var account string
-		err = rows.Scan(&ref, &account)
-		refs[ref] = account
-		return ref, err
-	})
-	return refs, err
+// MEData is everything that came from ME.
+type MEData struct {
+	Cutover      *pluginkit.Period // the last ME period that is used, by kv.json; nil if not set
+	Accounts     map[string]string // account ID by the account name in ME
+	Transactions []Transaction
+	Assets       []AssetTotal
 }
 
-// CutoverLabel is the last ME period that is used, by kv.json. It is nil if none
-// is set.
-func (s *Store) CutoverLabel() *pluginkit.Period { return s.migration.Cutover }
+// MEData reads all of it at one point in time, also while another kv imports.
+func (s *Store) MEData() (MEData, error) {
+	d := MEData{Cutover: s.migration.Cutover, Accounts: map[string]string{}}
+	err := s.inTxWithSettings(func(tx *sql.Tx) error {
+		rows, err := tx.Query("SELECT ref, account_id FROM account_refs WHERE plugin_id = ?", migrationPlugin)
+		if _, err := collect(rows, err, func(rows *sql.Rows) (ref string, err error) {
+			var account string
+			err = rows.Scan(&ref, &account)
+			d.Accounts[ref] = account
+			return ref, err
+		}); err != nil {
+			return err
+		}
+		if d.Transactions, err = transactions(tx, "WHERE plugin_id = ?", migrationPlugin); err != nil {
+			return err
+		}
+		d.Assets, err = assetTotals(tx)
+		return err
+	})
+	return d, err
+}
 
 // SetIncludeInTotals is the user's decision to count a transaction or not.
 func (s *Store) SetIncludeInTotals(id int64, include bool) error {

@@ -62,7 +62,7 @@ func Inbox(s *store.Store, o Options) ([]FileReport, error) {
 			continue // the user took it away
 		}
 		if err != nil {
-			reports = append(reports, FileReport{File: filepath.Base(path), Reason: "the file cannot be read"})
+			reports = append(reports, FileReport{File: filepath.Base(path), Reason: unreadable, PublicReason: unreadable})
 			continue
 		}
 		r, err := importFile(s, f, o)

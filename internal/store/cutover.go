@@ -24,12 +24,15 @@ type MEFile struct {
 	SHA256 string
 	Time   time.Time // when it was last changed
 
-	Result *pluginkit.Result // nil if it is imported already
+	Result *pluginkit.Result // nil if only the database knows the file
 }
 
 // FindMEFile looks for the file of a period in the inbox. It returns nil if there
 // is none.
 type FindMEFile func(pluginkit.Period) (*MEFile, error)
+
+// ReadMEFile reads a file from the archive.
+type ReadMEFile func(MEFile) (*pluginkit.Result, error)
 
 // Cutover is the confirmed change from ME to the new sources.
 type Cutover struct {
@@ -129,7 +132,7 @@ func (s *Store) applyCutover(tx *sql.Tx, f ImportFile, rows []row) ([]row, *Cuto
 	}
 	if s.migration.Cutover == nil {
 		if fromME {
-			return rows, nil, s.checkMEPeriod(*period, rows)
+			return rows, nil, checkMEPeriod(s.migration, nil, *period, rows)
 		}
 		return nil, nil, refuse("line %d: this account has a %s ref, but no cutover is set: "+
 			"the same purchases could come in twice", rows[first].Line, migrationPlugin)
@@ -149,8 +152,13 @@ func (s *Store) applyCutover(tx *sql.Tx, f ImportFile, rows []row) ([]row, *Cuto
 	if file == nil || file.SHA256 != c.sha256 || fromME && *period == c.Label && f.SHA256 != c.sha256 {
 		return nil, nil, refuse(mustConfirm)
 	}
+	// The time of an imported file does not count: the same bytes may have been
+	// exported again later, and that is what the user confirmed.
+	if file.Result != nil && tooEarly(file.Time, c.Date) || fromME && *period == c.Label && tooEarly(f.Time, c.Date) {
+		return nil, nil, refuse(exportedTooEarly, file.Name, c.Date)
+	}
 	if fromME {
-		if err := s.checkMEPeriod(*period, rows); err != nil {
+		if err := checkMEPeriod(s.migration, c, *period, rows); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -168,15 +176,17 @@ func (s *Store) applyCutover(tx *sql.Tx, f ImportFile, rows []row) ([]row, *Cuto
 
 // checkMEPeriod checks that the rows are inside the ME period of their file. If
 // not, the ME period rule in kv.json is not the one from ME.
-func (s *Store) checkMEPeriod(p pluginkit.Period, rows []row) error {
-	if s.migration.MEPeriod == nil {
+func checkMEPeriod(m config.Migration, c *Cutover, p pluginkit.Period, rows []row) error {
+	if m.MEPeriod == nil {
 		return refuse("set migration.me_period in %s first: the period settings that you had in ME", config.FileName)
 	}
 	outside := 0
 	for _, r := range rows {
-		if got, err := s.migration.MEPeriod.Of(r.Date); err != nil {
+		in, err := inMEPeriod(m, c, p, r.Date)
+		if err != nil {
 			return refuse("line %d: the date is outside the holiday calendar", r.Line)
-		} else if got != p {
+		}
+		if !in {
 			outside++
 		}
 	}
@@ -185,6 +195,30 @@ func (s *Store) checkMEPeriod(p pluginkit.Period, rows []row) error {
 			outside, p, config.FileName)
 	}
 	return nil
+}
+
+// inMEPeriod reports whether a date is in an ME period. The date of a cutover is
+// the border between two periods, also if a newer holiday calendar would move it.
+func inMEPeriod(m config.Migration, c *Cutover, p pluginkit.Period, d pluginkit.Date) (bool, error) {
+	got, err := m.MEPeriod.Of(d)
+	if err != nil {
+		return false, err
+	}
+	if c != nil && d.Before(c.Date) && c.Label.Before(got) {
+		got = c.Label
+	}
+	if c != nil && !d.Before(c.Date) && !c.Label.Before(got) {
+		got = c.Label.Next()
+	}
+	return got == p, nil
+}
+
+const exportedTooEarly = "%s is from before %s, so its last days are missing: export it from ME again and put it in the inbox"
+
+// tooEarly reports whether a file is older than the first day of the new sources.
+// Dates in ME are Japanese dates.
+func tooEarly(t time.Time, cutover pluginkit.Date) bool {
+	return t.Before(time.Date(cutover.Year, cutover.Month, cutover.Day, 0, 0, 0, 0, japan))
 }
 
 // findMEFile returns the file in the inbox, or else the one imported last for the
@@ -216,12 +250,11 @@ func findMEFile(tx *sql.Tx, p pluginkit.Period, inInbox FindMEFile) (*MEFile, er
 	return &f, nil
 }
 
-// japan is the time zone of all dates in ME.
 var japan = time.FixedZone("JST", 9*60*60)
 
 // ConfirmCutover records that the ME file of the cutover period is complete, and
 // returns the cutover and the name of the file.
-func (s *Store) ConfirmCutover(inInbox FindMEFile) (Cutover, string, error) {
+func (s *Store) ConfirmCutover(inInbox FindMEFile, archived ReadMEFile) (Cutover, string, error) {
 	var c Cutover
 	var file *MEFile
 	err := s.inTxWithSettings(func(tx *sql.Tx) error {
@@ -245,21 +278,24 @@ func (s *Store) ConfirmCutover(inInbox FindMEFile) (Cutover, string, error) {
 		if file == nil {
 			return fmt.Errorf("there is no ME file for %s: put it in the inbox first", c.Label)
 		}
-		if file.Time.Before(time.Date(c.Date.Year, c.Date.Month, c.Date.Day, 0, 0, 0, 0, japan)) {
-			return fmt.Errorf("%s is from before %s, so its last days are missing: export it from ME again and put it in the inbox",
-				file.Name, c.Date)
+		if tooEarly(file.Time, c.Date) {
+			return fmt.Errorf(exportedTooEarly, file.Name, c.Date)
 		}
-		if file.Result != nil {
-			outside := 0
-			for _, t := range file.Result.Transactions {
-				if p, err := m.MEPeriod.Of(t.Date); err != nil || p != c.Label {
-					outside++
-				}
+		// The rows of an imported file can differ from the stored ones, so read it too.
+		if file.Result == nil {
+			if file.Result, err = archived(*file); err != nil {
+				return err
 			}
-			if outside > 0 {
-				return fmt.Errorf("%d rows of %s are outside the ME period %s; is migration.me_period in %s the same as in ME?",
-					outside, file.Name, c.Label, config.FileName)
+		}
+		outside := 0
+		for _, t := range file.Result.Transactions {
+			if in, err := inMEPeriod(m, &c, c.Label, t.Date); err != nil || !in {
+				outside++
 			}
+		}
+		if outside > 0 {
+			return fmt.Errorf("%d rows of %s are outside the ME period %s; is migration.me_period in %s the same as in ME?",
+				outside, file.Name, c.Label, config.FileName)
 		}
 		if old == nil || !old.used { // else the rows were checked when they came in
 			if err := checkStoredME(tx, m); err != nil {

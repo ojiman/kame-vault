@@ -52,11 +52,14 @@ type ImportResult struct {
 
 // Refusal is the reason why a file cannot be imported as it is. It may name
 // lines and account refs, but no amounts or descriptions.
-type Refusal struct{ Reason string }
+type Refusal struct {
+	Reason string
+	Public string // the same without account refs, if Reason has some
+}
 
 func (r Refusal) Error() string { return r.Reason }
 
-func refuse(format string, args ...any) error { return Refusal{fmt.Sprintf(format, args...)} }
+func refuse(format string, args ...any) error { return Refusal{Reason: fmt.Sprintf(format, args...)} }
 
 // row is one new row with everything that is calculated from it.
 type row struct {
@@ -179,7 +182,10 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 	}
 	if len(unknown) > 0 {
 		slices.Sort(unknown)
-		return nil, refuse("these accounts are not in kv.json (account_refs, plugin %q): %q", f.PluginID, unknown)
+		return nil, Refusal{
+			Reason: fmt.Sprintf("these accounts are not in kv.json (account_refs, plugin %q): %q", f.PluginID, unknown),
+			Public: fmt.Sprintf("%d accounts are not in kv.json (account_refs, plugin %q)", len(unknown), f.PluginID),
+		}
 	}
 
 	if err := checkIDs(tx, f); err != nil {

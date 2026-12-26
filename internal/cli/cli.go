@@ -49,6 +49,9 @@ The data folder is set by KV_DATA_DIR.
 // errUsage means that the command line itself is wrong.
 type errUsage struct{ error }
 
+// errPublic is an error without names of accounts, files, or folders.
+type errPublic struct{ error }
+
 // errShown means that the output already says what went wrong.
 var errShown = errors.New("already shown")
 
@@ -63,6 +66,8 @@ func Run(args []string, env Env) int {
 	case errors.As(err, &errUsage{}):
 		fmt.Fprintf(env.Stderr, "kv: %s\n\n%s", clean(err.Error()), usage)
 		return 2
+	case !env.Terminal && !errors.As(err, &errPublic{}):
+		err = errors.New("kv stopped because of a problem with the data folder; run this command at a terminal to see it")
 	}
 	for line := range strings.SplitSeq(err.Error(), "\n") {
 		fmt.Fprintf(env.Stderr, "kv: %s\n", clean(line))
@@ -96,14 +101,14 @@ func run(args []string, env Env) error {
 // or a script has no terminal.
 func needsPerson(env Env) error {
 	if !env.Terminal {
-		return errors.New("this command is for a person at a terminal")
+		return errPublic{errors.New("this command is for a person at a terminal")}
 	}
 	return nil
 }
 
 func open(env Env) (*store.Store, error) {
 	if env.DataDir == "" {
-		return nil, errors.New("set KV_DATA_DIR to your data folder first")
+		return nil, errPublic{errors.New("set KV_DATA_DIR to your data folder first")}
 	}
 	cfg, err := config.Load(env.DataDir)
 	if err != nil {
@@ -171,15 +176,19 @@ func runImport(args []string, env Env) error {
 	return nil
 }
 
-// printReport shows names, lines, and counts, never amounts or descriptions. Only
-// a person also sees what the plugin wrote.
+// printReport shows file names, lines, and counts, never amounts or descriptions.
+// Only a person also sees names of accounts and what the plugin wrote.
 func printReport(w io.Writer, r importer.FileReport, dryRun, person bool) {
 	line := func(format string, args ...any) { fmt.Fprintf(w, "  "+format+"\n", args...) }
 	fmt.Fprintf(w, "%s: ", clean(r.File))
 	switch r.Status {
 	case importer.Refused:
 		fmt.Fprintln(w, "REFUSED, nothing was stored")
-		line("%s", clean(r.Reason))
+		if person {
+			line("%s", clean(r.Reason))
+		} else {
+			line("%s", clean(r.PublicReason))
+		}
 	case importer.AlreadyImported:
 		fmt.Fprintln(w, "already imported, nothing to do")
 	default:
@@ -320,7 +329,8 @@ If the file is older than that, export it again, put it in the inbox, and run th
 	return nil
 }
 
-// verify shows only periods and counts, so that the user can show it to others.
+// verify writes only periods and counts to the standard output, so that the user can
+// show it to others. Errors go to the other output: they can have names.
 func verify(folder string, env Env) error {
 	if err := needsPerson(env); err != nil {
 		return err

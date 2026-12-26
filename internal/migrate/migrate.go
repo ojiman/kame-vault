@@ -23,7 +23,7 @@ type Confirmation struct {
 // period had ended. Only the user can know this. The file is the one in the
 // inbox, or else the one that was imported last for that period.
 func Confirm(s *store.Store) (Confirmation, error) {
-	c, file, err := s.ConfirmCutover(importer.InboxMEFile(s))
+	c, file, err := s.ConfirmCutover(importer.InboxMEFile(s), importer.ArchivedMEFile(s))
 	if err != nil {
 		return Confirmation{}, err
 	}
@@ -51,15 +51,7 @@ func Verify(s *store.Store, folder string) ([]PeriodResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	accounts, err := s.MERefs()
-	if err != nil {
-		return nil, err
-	}
-	txs, err := s.Transactions()
-	if err != nil {
-		return nil, err
-	}
-	totals, err := s.AssetTotals()
+	db, err := s.MEData()
 	if err != nil {
 		return nil, err
 	}
@@ -71,12 +63,11 @@ func Verify(s *store.Store, folder string) ([]PeriodResult, error) {
 		}
 		return sides[period]
 	}
-	last := s.CutoverLabel()
 	for _, f := range files {
-		if p := f.Result.SourcePeriod; p != nil && (last == nil || !last.Before(*p)) {
+		if p := f.Result.SourcePeriod; p != nil && (db.Cutover == nil || !db.Cutover.Before(*p)) {
 			c := side(p.String()) // also for a period without rows
 			for _, t := range f.Result.Transactions {
-				c.add(t.ExternalID, values{t.Date, accounts[t.AccountRef], t.Amount,
+				c.add(t.ExternalID, values{t.Date, db.Accounts[t.AccountRef], t.Amount,
 					*t.Hints.IncludeInTotals, *t.Hints.IsTransfer})
 			}
 		}
@@ -84,16 +75,13 @@ func Verify(s *store.Store, folder string) ([]PeriodResult, error) {
 			side("").add(day{a.Date, a.Class}, a.AmountJPY)
 		}
 	}
-	for _, t := range txs {
-		if t.PluginID != pluginID {
-			continue
-		}
+	for _, t := range db.Transactions {
 		if t.SourceInTotals == nil || t.SourceIsTransfer == nil {
 			return nil, errors.New("database: an ME row without its flags")
 		}
 		side(t.SourcePeriod).stored[t.ExternalID] = values{t.Date, t.Account, t.Amount, *t.SourceInTotals, *t.SourceIsTransfer}
 	}
-	for _, a := range totals {
+	for _, a := range db.Assets {
 		side("").stored[day{a.Date, a.Class}] = a.AmountJPY
 	}
 	if len(sides) == 0 {
@@ -113,8 +101,6 @@ func Verify(s *store.Store, folder string) ([]PeriodResult, error) {
 	})
 	return results, nil
 }
-
-const pluginID = "mf_me"
 
 // values is what has to be equal in both transactions with an ID.
 type values struct {

@@ -133,7 +133,7 @@ func TestMEFilesInTheInbox(t *testing.T) {
 		t.Errorf("%+v, %v", f, err)
 	}
 	write(t, filepath.Join(inbox, "mf_cf_2026-10.csv"), sjis(t, meHeader+`"1","SECRET","","","","","","","",""`+"\n"))
-	if f, err := find(november); f != nil || err == nil || !strings.Contains(err.Error(), "mf_cf_2026-10.csv: line 2") ||
+	if f, err := find(november); f != nil || err == nil || !strings.Contains(err.Error(), "mf_cf_2026-10.csv") || !strings.Contains(err.Error(), "line 2") ||
 		strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), s.Dir()) {
 		t.Errorf("broken file: %+v, %v", f, err)
 	}

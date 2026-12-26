@@ -3,7 +3,9 @@
 How to move from Money Forward ME (ME) to kame-vault. All names here are made up.
 
 **Your data folder must be outside this repository**, and AI agents must not read
-it. Give an agent only the output of `kv verify`: it has no amounts and no names.
+it. The only thing to show an agent are the result lines of `kv verify`, for example
+`2026-11: ok`. Messages that start with `kv:` can have names of files, accounts, or
+folders, so read them yourself.
 
 ## 1. Build
 
@@ -68,8 +70,10 @@ Check the file with `kv config check`.
 ```
 kv migrate confirm
 kv import --inbox
-kv verify mf_me <folder with the originals>
+kv verify mf_me ~/Downloads/me-export
 ```
+
+The last line needs the folder with your originals.
 
 `kv verify` has to say `ok` for every month and for the asset history. If not, it
 says how many rows are missing, extra, or changed.
@@ -79,7 +83,8 @@ says how many rows are missing, extra, or changed.
 | these accounts are not in kv.json | add them to `account_refs`, and import again |
 | rows are outside the ME period | `me_period` is not the setting that you had in ME |
 | the migration cutover is not confirmed | run `kv migrate confirm`. kv asks again if the ME file or `kv.json` changed |
-| the file is from before … | export the month again, and put it in the inbox |
+| … is from before … | the file is too old. Export the month again, and put it in the inbox |
+| … looks like an ME file, but kv cannot read it | download it again. A name like `mf_cf_2026-11 (1).csv` has to be corrected |
 
 A refused file stays in the inbox, and nothing of it is stored.
 
@@ -90,6 +95,8 @@ empty database. Copy `kv.json` from the trial. Then delete the trial folder: it 
 your real data too.
 
 ## 5. After the move
+
+This step needs a plugin for your bank or card. There is none in this version yet.
 
 Add an account ref for each new source, for example a card plugin, to the **same**
 account. Rows before the cutover are skipped, because ME has them. If days are

@@ -60,13 +60,31 @@ func (plugin) Detect(fileName string, head []byte) bool {
 	default:
 		return false
 	}
+	return slices.Equal(header(head), want)
+}
+
+// header reads the first line. It returns nil if that is not possible.
+func header(head []byte) []string {
 	line, _, _ := bytes.Cut(head, []byte("\n"))
 	text, err := pluginkit.DecodeCP932(line)
 	if err != nil {
-		return false
+		return nil
 	}
-	got, err := csv.NewReader(strings.NewReader(text)).Read()
-	return err == nil && slices.Equal(got, want)
+	fields, err := csv.NewReader(strings.NewReader(text)).Read()
+	if err != nil {
+		return nil
+	}
+	return fields
+}
+
+// LooksLikeExport reports whether a file is probably meant to be an ME export, by
+// its name or by its first line. Unlike Detect, it is also true for a broken or
+// renamed one, so that kv can say so instead of passing it over.
+func LooksLikeExport(fileName string, head []byte) bool {
+	name := strings.ToLower(fileName)
+	h := header(head)
+	return strings.HasPrefix(name, "mf_cf_") || strings.HasPrefix(name, "mf_asset_history_") ||
+		slices.Equal(h, cfHeader) || slices.Equal(h, assetHeader)
 }
 
 func (plugin) Parse(r io.Reader, fileName string) (*pluginkit.Result, error) {
@@ -118,6 +136,10 @@ func transaction(row row) (pluginkit.Transaction, error) {
 	transfer, err := row.flag("振替")
 	if err != nil {
 		return tx, err
+	}
+	// Without an ID, kv could not see if a row is missing or there twice.
+	if row.get("ID") == "" {
+		return tx, errors.New("ID: is empty")
 	}
 	return pluginkit.Transaction{
 		Line:        row.line,
