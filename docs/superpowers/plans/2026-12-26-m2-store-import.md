@@ -141,7 +141,12 @@ real card plugin comes in M5.
     spaces: a duplicate.
   - *Known ID*: same contents → already stored; other contents → different, and
     the stored row is unchanged. With 100 yen in one file and 120 yen in the other,
-    the first import wins: 100 or 120, depending on the order. One ID twice in a file with other contents →
+    the first import wins: 100 or 120, depending on the order.
+  - *Other flags*: equal rows without an ID, in totals in one file and not in the
+    other → one row, counted as different, the first import wins in both orders. One file with
+    one such row in totals, another with two rows, one in totals and one not → one
+    of each in both orders, none different. A
+    stored row that the user left out of totals is not "different". One ID twice in a file with other contents →
     file refused.
   - *All or nothing*: an error in the last row stores nothing, and the file can be
     imported after it is fixed. In the inbox, the other files still go in.
@@ -155,7 +160,9 @@ real card plugin comes in M5.
     moved aside, the next run adds nothing and removes the file. A file left
     aside that was never imported goes back and is imported.
   - *Replaced during the import*: another file with the same name, written while
-    the plugin reads, is still in the inbox afterwards and is imported next.
+    the plugin reads, is still in the inbox afterwards and is imported next. If a
+    third file with that name is in the inbox by then, or kv stops in between, both
+    are imported in the next run, each under its original name.
   - *Two at once*: two imports of the same file, and of two overlapping files, at
     the same time give the same rows as one after the other.
   - *ME accounts before PR C*: an `mf_me` file, and a file with any row for an ME

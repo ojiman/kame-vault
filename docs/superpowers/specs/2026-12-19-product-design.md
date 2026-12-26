@@ -293,13 +293,20 @@ often as the user likes: the stored transactions are the same as after importing
 each one once. kv decides only what it can know from the files. Anything else is
 the user's decision. **[Decided]**
 
-- **One exception: the same ID with changed contents** (a row edited in ME between
-  two exports). The files contradict each other, and kv cannot know which one is
-  newer. The one imported first stays, so here the order matters. The report
-  always counts these rows as "different", and `kv verify` against the other file
-  fails for that period. The same goes for migrated asset totals.
-- Details that do not decide if rows are equal (memo, source line, batch) come
-  from the file that was imported first.
+- **One exception: two files say different things about the same transaction.** kv
+  cannot know which file is right, so the one imported first stays, and here the
+  order matters. The report always counts these rows as "different", with their
+  line numbers. This can happen in three ways:
+  - the same `ExternalID` with changed contents (a row edited in ME between two
+    exports). `kv verify` against the other file fails for that period;
+  - rows without an ID that are equal by the rule below, but with other source
+    flags (transfer, in totals). The flags are not part of `identity_key`:
+    otherwise a changed flag would store the purchase twice;
+  - a migrated asset total with another value.
+  They are compared with the values as imported (`source_is_transfer`,
+  `source_in_totals`), so a change by the user or a rule is never "different".
+- Details that do not decide if rows are equal (memo, source category, line,
+  batch) come from the file that was imported first.
 
 **Same row in another file.** Weekly downloads overlap, so most rows of a new file
 are already stored. **[Decided]**
@@ -310,7 +317,9 @@ are already stored. **[Decided]**
   letters and all spaces equal, and nothing else.
 - For each key, kv counts `k` rows in the new file and `m` stored rows, and adds
   `k − m` rows if `k > m`, otherwise none. So two equal purchases in one file are
-  both stored, and a purchase is not stored again next week.
+  both stored, and a purchase is not stored again next week. To choose which rows
+  are missing, kv first pairs new and stored rows that also have the same source
+  flags, and only then the rest.
 - A stored row counts whatever the user did to it. A row left out of totals does
   not come back with the next import.
 - If the source has an `ExternalID`, only the ID counts: unique key
@@ -357,10 +366,12 @@ need the name). The copy is written before the database commit. A file leaves th
 inbox only when the same file (as defined above) is committed as imported and is
 in the archive. To remove it, kv first moves it aside, inside the data folder, and
 checks its hash again. A file that was replaced in the meantime goes back to the
-inbox, under a new name if the old one is taken. If kv stops halfway, the next run
-looks at files left aside first, sees which of them are already imported, adds no
-rows for these, and finishes the removal. kv never moves or deletes files outside
-its data folder.
+inbox. **A file is never renamed**, because plugins read the period from the name:
+files are moved aside into a numbered folder each, and if the name is taken in the
+inbox, the file stays there and the next run imports it from there. The report
+names files that wait there. If kv stops halfway, the next run looks at files left
+aside first, sees which of them are already imported, adds no rows for these, and
+finishes the removal. kv never moves or deletes files outside its data folder.
 
 **Account refs stay fixed once used.** After an import has used a ref, kv refuses
 a `kv.json` that removes it or points it to another account: the same rows would
@@ -853,7 +864,7 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Each plugin | dummy CSV in `testdata/` + golden output |
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; cutover before stored ME rows refused, also when only the ME period rule changed; an account that becomes an ME account when it already has rows from a new source; two errors in one period that cancel out in the sum make verify fail; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date`, repeated until every missing day is covered; not ended by a file that ends before `cutover_date` |
-| Duplicates | same file twice (told, nothing added), also with `--again`; two header-only files for different periods are two files; after `--again`, a matched row is not listed or added twice; a plugin fixed in between, then `--again` adds only the missing rows; overlapping files, in every order and repeated, give the same rows; two equal purchases in one file, and in two files (one stored, the other added with `kv matched add`, once only); a row left out of totals does not come back; a known `ExternalID` with the same and with changed contents (stored row unchanged, in both orders of the files); same amount in different currencies is not a duplicate; one unreadable row or unknown account stores nothing, and the same file goes in after the fix |
+| Duplicates | same file twice (told, nothing added), also with `--again`; two header-only files for different periods are two files; after `--again`, a matched row is not listed or added twice; a plugin fixed in between, then `--again` adds only the missing rows; overlapping files, in every order and repeated, give the same rows; two equal purchases in one file, and in two files (one stored, the other added with `kv matched add`, once only); a row left out of totals does not come back; a known `ExternalID` with the same and with changed contents, and equal rows without an ID but with other source flags (reported, first one stays, in both orders of the files); same amount in different currencies is not a duplicate; one unreadable row or unknown account stores nothing, and the same file goes in after the fix |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or one without a value (net worth empty, account named), also when its `opened_at` is not set and another liability has a value; closed account (zero); no-debt mark: means zero with and without liability accounts, loses to an entered value, does not count for an account with a row on or before the date, still counts when the first row is dated later; charges since the last unpaid total are shown and do not change net worth |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
