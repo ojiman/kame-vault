@@ -319,7 +319,9 @@ are already stored. **[Decided]**
   `k − m` rows if `k > m`, otherwise none. So two equal purchases in one file are
   both stored, and a purchase is not stored again next week. To choose which rows
   are missing, kv first pairs new and stored rows that also have the same source
-  flags, and only then the rest.
+  flags. It pairs the rest in a fixed order: new rows by line number, stored rows
+  in the order they were stored. These pairs are "different". New rows left
+  without a pair are added.
 - A stored row counts whatever the user did to it. A row left out of totals does
   not come back with the next import.
 - If the source has an `ExternalID`, only the ID counts: unique key

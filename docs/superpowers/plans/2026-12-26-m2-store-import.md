@@ -145,7 +145,9 @@ real card plugin comes in M5.
   - *Other flags*: equal rows without an ID, in totals in one file and not in the
     other → one row, counted as different, the first import wins in both orders. One file with
     one such row in totals, another with two rows, one in totals and one not → one
-    of each in both orders, none different. A
+    of each in both orders, none different. Stored: one row not in totals; new
+    file: line 2 in totals, line 3 a transfer → line 2 is different, line 3 is
+    added, every time. A
     stored row that the user left out of totals is not "different". One ID twice in a file with other contents →
     file refused.
   - *All or nothing*: an error in the last row stores nothing, and the file can be
