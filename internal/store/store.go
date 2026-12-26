@@ -39,6 +39,7 @@ type Transaction struct {
 	SourceIsTransfer, SourceInTotals *bool
 
 	SourceCategory string
+	SourcePeriod   string // the period label from the source, for ME rows only
 	PluginID       string
 	ExternalID     string
 	Batch          int64
@@ -51,7 +52,8 @@ type Store struct {
 	db   *sql.DB
 	rule period.Rule
 
-	fingerprint string // of the kv.json that rule comes from
+	migration   config.Migration
+	fingerprint string // of the kv.json that rule and migration come from
 }
 
 // Open opens the database in dataDir, or creates it, and takes over changed
@@ -83,7 +85,7 @@ func Open(dataDir string, cfg *config.Config) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{dir: dir, db: db, rule: cfg.Period, fingerprint: cfg.Fingerprint}
+	s := &Store{dir: dir, db: db, rule: cfg.Period, migration: cfg.Migration, fingerprint: cfg.Fingerprint}
 	err = s.inTx(func(tx *sql.Tx) error {
 		if err := migrate(tx); err != nil {
 			return err
@@ -167,16 +169,23 @@ func migrate(tx *sql.Tx) error {
 }
 
 // Transactions returns every stored transaction in the order it was stored.
-func (s *Store) Transactions() ([]Transaction, error) {
-	rows, err := s.db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
+func (s *Store) Transactions() ([]Transaction, error) { return transactions(s.db, "") }
+
+// querier is a database or a transaction.
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func transactions(db querier, where string, args ...any) ([]Transaction, error) {
+	rows, err := db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
 		description, memo, period, is_transfer, include_in_totals, source_is_transfer,
-		source_in_totals, source_category, plugin_id, coalesce(external_id, ''),
-		import_batch_id, source_line FROM transactions ORDER BY id`)
+		source_in_totals, source_category, coalesce(source_period, ''), plugin_id, coalesce(external_id, ''),
+		import_batch_id, source_line FROM transactions `+where+` ORDER BY id`, args...)
 	return collect(rows, err, func(rows *sql.Rows) (t Transaction, err error) {
 		var date, period string
 		err = rows.Scan(&t.ID, &t.Account, &date, &t.Amount.Minor, &t.Amount.Currency, &t.AmountJPY,
 			&t.Description, &t.Memo, &period, &t.IsTransfer, &t.IncludeInTotals, &t.SourceIsTransfer,
-			&t.SourceInTotals, &t.SourceCategory, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line)
+			&t.SourceInTotals, &t.SourceCategory, &t.SourcePeriod, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line)
 		if err != nil {
 			return t, err
 		}
@@ -186,6 +195,58 @@ func (s *Store) Transactions() ([]Transaction, error) {
 		t.Period, err = pluginkit.ParsePeriod(period)
 		return t, err
 	})
+}
+
+// AssetTotal is the total of one asset class on one day, from the migration.
+type AssetTotal struct {
+	Date      pluginkit.Date
+	Class     string
+	AmountJPY int64
+}
+
+// AssetTotals returns all stored asset totals by date and class.
+func (s *Store) AssetTotals() ([]AssetTotal, error) { return assetTotals(s.db) }
+
+func assetTotals(db querier) ([]AssetTotal, error) {
+	rows, err := db.Query("SELECT date, asset_class, amount_jpy FROM asset_class_snapshots ORDER BY date, asset_class")
+	return collect(rows, err, func(rows *sql.Rows) (a AssetTotal, err error) {
+		var date string
+		if err := rows.Scan(&date, &a.Class, &a.AmountJPY); err != nil {
+			return a, err
+		}
+		a.Date, err = parseDate(date)
+		return a, err
+	})
+}
+
+// MEData is everything that came from ME.
+type MEData struct {
+	Cutover      *pluginkit.Period // the last ME period that is used, by kv.json; nil if not set
+	Accounts     map[string]string // account ID by the account name in ME
+	Transactions []Transaction
+	Assets       []AssetTotal
+}
+
+// MEData reads all of it at one point in time, also while another kv imports.
+func (s *Store) MEData() (MEData, error) {
+	d := MEData{Cutover: s.migration.Cutover, Accounts: map[string]string{}}
+	err := s.inTxWithSettings(func(tx *sql.Tx) error {
+		rows, err := tx.Query("SELECT ref, account_id FROM account_refs WHERE plugin_id = ?", migrationPlugin)
+		if _, err := collect(rows, err, func(rows *sql.Rows) (ref string, err error) {
+			var account string
+			err = rows.Scan(&ref, &account)
+			d.Accounts[ref] = account
+			return ref, err
+		}); err != nil {
+			return err
+		}
+		if d.Transactions, err = transactions(tx, "WHERE plugin_id = ?", migrationPlugin); err != nil {
+			return err
+		}
+		d.Assets, err = assetTotals(tx)
+		return err
+	})
+	return d, err
 }
 
 // SetIncludeInTotals is the user's decision to count a transaction or not.

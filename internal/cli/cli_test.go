@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ojiman/kame-vault/internal/importer"
+	"github.com/ojiman/kame-vault/internal/store"
 	"github.com/ojiman/kame-vault/pluginkit"
 )
 
@@ -52,6 +53,21 @@ func TestReportWithoutAPerson(t *testing.T) {
 		printReport(&out, importer.FileReport{File: "card.csv", Status: status, FromPlugin: []string{"SECRET"}}, false, false)
 		if strings.Contains(out.String(), "SECRET") {
 			t.Errorf("status %d: %s", status, out.String())
+		}
+	}
+}
+
+// The ID of an account is for the user only. The missing days are for everybody.
+func TestReportOfGaps(t *testing.T) {
+	day := pluginkit.Date{Year: 2026, Month: 11, Day: 25}
+	r := importer.FileReport{File: "card.csv", Status: importer.Imported, Unchecked: []string{"my_card"},
+		Gaps: []store.Gap{{Account: "my_card", Days: pluginkit.DateRange{From: day, To: day.AddDays(2)}}}}
+	for _, person := range []bool{true, false} {
+		var out bytes.Buffer
+		printReport(&out, r, false, person)
+		if !strings.Contains(out.String(), "2026-11-25 to 2026-11-27") || !strings.Contains(out.String(), "do not say which days") ||
+			strings.Contains(out.String(), "my_card") != person {
+			t.Errorf("person %t: %s", person, out.String())
 		}
 	}
 }

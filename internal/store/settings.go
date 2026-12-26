@@ -8,9 +8,6 @@ import (
 	"github.com/ojiman/kame-vault/internal/config"
 )
 
-// migrationPlugin is the plugin whose rows come from the old app (design §6.7).
-const migrationPlugin = "mf_me"
-
 // takeOver copies the accounts and account refs from kv.json into the database,
 // and calculates periods again if the period settings changed.
 func takeOver(tx *sql.Tx, cfg *config.Config) error {
@@ -85,7 +82,7 @@ func takeOver(tx *sql.Tx, cfg *config.Config) error {
 			return fmt.Errorf("the account %q is not in %s any more, but has data: %w", id, config.FileName, err)
 		}
 	}
-	if err := checkMigration(tx); err != nil {
+	if err := checkMigration(tx, cfg.Migration); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO settings (id, fingerprint) VALUES (1, ?)
@@ -93,22 +90,6 @@ func takeOver(tx *sql.Tx, cfg *config.Config) error {
 		return fmt.Errorf("database: %w", err)
 	}
 	return updatePeriods(tx, cfg)
-}
-
-// checkMigration is the rule that always holds (design §6.7), as long as there is
-// no cutover: an account with Money Forward ME history has rows from there only.
-func checkMigration(tx *sql.Tx) error {
-	rows, err := tx.Query(`SELECT DISTINCT account_id FROM transactions WHERE plugin_id <> ?1
-		AND account_id IN (SELECT account_id FROM account_refs WHERE plugin_id = ?1) ORDER BY 1`, migrationPlugin)
-	accounts, err := collect(rows, err, func(rows *sql.Rows) (id string, err error) { return id, rows.Scan(&id) })
-	if err != nil {
-		return err
-	}
-	if len(accounts) > 0 {
-		return fmt.Errorf("the accounts %q have a %s ref and rows from another source, but no cutover is set: "+
-			"the same purchases could come in twice", accounts, migrationPlugin)
-	}
-	return nil
 }
 
 func updatePeriods(tx *sql.Tx, cfg *config.Config) error {

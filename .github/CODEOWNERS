@@ -17,6 +17,7 @@
 /internal/config/   @ojiman
 /internal/store/    @ojiman
 /internal/importer/ @ojiman
+/internal/migrate/  @ojiman
 /internal/cli/      @ojiman
 /cmd/kv/            @ojiman
 /pluginkit/         @ojiman

@@ -27,34 +27,45 @@ type ImportFile struct {
 	Time     time.Time // when the file was last changed
 	Result   *pluginkit.Result
 
+	InInbox FindMEFile // may be nil: then the inbox has no ME files
+
 	DryRun bool // count only
 	Again  bool // also if the same file was imported before
 }
 
-// ImportResult counts the rows of an imported file. Every row is in exactly one
-// of Inserted, AlreadyStored, and Different.
+// ImportResult counts the rows of an imported file. Every row, and every asset
+// total, is in exactly one of Inserted, AlreadyStored, Different, and Skipped.
 type ImportResult struct {
 	AlreadyImported bool  // the same file was imported before; nothing else is set
 	Batch           int64 // 0 after a dry run
 
 	Inserted, AlreadyStored, Different int
 
+	Skipped int // by the cutover
+
 	NotConverted   int   // inserted rows without a yen amount
-	DifferentLines []int // sorted
+	DifferentLines []int // sorted, every line once
+
+	Gaps      []Gap    // days after the cutover that no file covers
+	Unchecked []string // accounts where no file says which days it covers
 }
 
 // Refusal is the reason why a file cannot be imported as it is. It may name
 // lines and account refs, but no amounts or descriptions.
-type Refusal struct{ Reason string }
+type Refusal struct {
+	Reason string
+	Public string // the same without account refs, if Reason has some
+}
 
 func (r Refusal) Error() string { return r.Reason }
 
-func refuse(format string, args ...any) error { return Refusal{fmt.Sprintf(format, args...)} }
+func refuse(format string, args ...any) error { return Refusal{Reason: fmt.Sprintf(format, args...)} }
 
 // row is one new row with everything that is calculated from it.
 type row struct {
 	pluginkit.Transaction
 	account  string
+	migrated bool   // the account has ME history
 	identity string // equal for rows that look the same (design §6.4)
 	content  string // identity and flags: what two files can disagree about
 }
@@ -80,8 +91,24 @@ func (s *Store) Import(f ImportFile, beforeCommit func() error) (ImportResult, e
 		if err != nil {
 			return err
 		}
-		res, err = s.insertFile(tx, f, rows)
+		keep, cutover, err := s.applyCutover(tx, f, rows)
 		if err != nil {
+			return err
+		}
+		if res, err = s.insertFile(tx, f, rows, keep); err != nil {
+			return err
+		}
+		if cutover != nil {
+			if _, err := tx.Exec("UPDATE cutover SET used = 1"); err != nil {
+				return fmt.Errorf("database: %w", err)
+			}
+			if f.PluginID != migrationPlugin {
+				if res.Gaps, res.Unchecked, err = findGaps(tx, cutover.Date, rows); err != nil {
+					return err
+				}
+			}
+		}
+		if err := checkMigration(tx, s.migration); err != nil {
 			return err
 		}
 		if f.DryRun {
@@ -127,8 +154,8 @@ func hash(parts ...string) string {
 // prepare finds the accounts of all rows and checks everything that can be wrong
 // with a file before anything is written.
 func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
-	if len(f.Result.Assets) > 0 {
-		return nil, refuse("asset totals cannot be imported yet")
+	if len(f.Result.Assets) > 0 && f.PluginID != migrationPlugin {
+		return nil, refuse("only the migration can have asset totals")
 	}
 	type account struct {
 		id       string
@@ -155,22 +182,26 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 	}
 	if len(unknown) > 0 {
 		slices.Sort(unknown)
-		return nil, refuse("these accounts are not in kv.json (account_refs, plugin %q): %q", f.PluginID, unknown)
+		return nil, Refusal{
+			Reason: fmt.Sprintf("these accounts are not in kv.json (account_refs, plugin %q): %q", f.PluginID, unknown),
+			Public: fmt.Sprintf("%d accounts are not in kv.json (account_refs, plugin %q)", len(unknown), f.PluginID),
+		}
 	}
 
 	if err := checkIDs(tx, f); err != nil {
 		return nil, err
 	}
 
+	for _, a := range f.Result.Assets {
+		if a.Date != a.Date.AddDays(0) {
+			return nil, refuse("line %d: there is no such date", a.Line)
+		}
+	}
 	rows := make([]row, 0, len(f.Result.Transactions))
 	lines := map[int]bool{}
 	ids := map[string]string{}
 	for _, t := range f.Result.Transactions {
 		a := accounts[t.AccountRef]
-		if a.migrated && f.PluginID != migrationPlugin {
-			return nil, refuse("line %d: this account has a %s ref, but no cutover is set: "+
-				"the same purchases could come in twice", t.Line, migrationPlugin)
-		}
 		if t.Line < 1 || lines[t.Line] {
 			return nil, refuse("line %d: the plugin gave this line number to two rows, or it is not a line", t.Line)
 		}
@@ -181,7 +212,7 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 		if _, err := money.MinorDigits(t.Amount.Currency); err != nil {
 			return nil, refuse("line %d: kv does not know this currency", t.Line)
 		}
-		r := row{Transaction: t, account: a.id}
+		r := row{Transaction: t, account: a.id, migrated: a.migrated}
 		r.identity = hash(a.id, t.Date.String(), t.Amount.Currency, fmt.Sprint(t.Amount.Minor), normalize(t.Description))
 		r.content = r.identity + flags(t.Hints.IsTransfer, t.Hints.IncludeInTotals)
 		if t.ExternalID != "" {
@@ -243,13 +274,14 @@ func normalize(s string) string {
 	return string(out)
 }
 
-// insertFile records the file and its new rows.
-func (s *Store) insertFile(tx *sql.Tx, f ImportFile, rows []row) (ImportResult, error) {
-	var res ImportResult
+// insertFile records the file and its new rows. Only the rows in keep count; the
+// cutover skipped the others.
+func (s *Store) insertFile(tx *sql.Tx, f ImportFile, rows, keep []row) (ImportResult, error) {
+	res := ImportResult{Skipped: len(rows) - len(keep)}
 	var add, matched []row
 	noID := map[string][]row{}
 	seen := map[string]bool{}
-	for _, r := range rows {
+	for _, r := range keep {
 		if r.ExternalID == "" {
 			noID[r.identity] = append(noID[r.identity], r)
 			continue
@@ -282,8 +314,13 @@ func (s *Store) insertFile(tx *sql.Tx, f ImportFile, rows []row) (ImportResult, 
 		matched = append(append(matched, same...), different...)
 	}
 	res.Different = len(res.DifferentLines)
-	slices.Sort(res.DifferentLines)
 	res.Inserted = len(add)
+	assets, err := newAssets(tx, f.Result.Assets, &res)
+	if err != nil {
+		return res, err
+	}
+	slices.Sort(res.DifferentLines)
+	res.DifferentLines = slices.Compact(res.DifferentLines)
 	slices.SortFunc(add, func(a, b row) int { return cmp.Compare(a.Line, b.Line) })
 
 	// Before this file has a batch: which of its lines did it store or list earlier?
@@ -307,6 +344,12 @@ func (s *Store) insertFile(tx *sql.Tx, f ImportFile, rows []row) (ImportResult, 
 			res.NotConverted++
 		}
 	}
+	for _, a := range assets {
+		if _, err := tx.Exec(`INSERT INTO asset_class_snapshots (date, asset_class, amount_jpy, import_batch_id, source_line)
+			VALUES (?, ?, ?, ?, ?)`, a.Date.String(), a.Class, a.AmountJPY, res.Batch, a.Line); err != nil {
+			return res, fmt.Errorf("database: %w", err)
+		}
+	}
 	for _, r := range matched {
 		if listed[knownLine{r.Line, r.identity}] {
 			continue
@@ -320,6 +363,39 @@ func (s *Store) insertFile(tx *sql.Tx, f ImportFile, rows []row) (ImportResult, 
 		}
 	}
 	return res, insertBatchAccounts(tx, f.PluginID, res.Batch, rows)
+}
+
+// newAssets returns the totals that are not stored yet, and counts all of them.
+// There is one total for each day and class, and the first one stays.
+func newAssets(tx *sql.Tx, assets []pluginkit.AssetClassTotal, res *ImportResult) ([]pluginkit.AssetClassTotal, error) {
+	type key struct{ date, class string }
+	known := map[key]int64{}
+	rows, err := tx.Query("SELECT date, asset_class, amount_jpy FROM asset_class_snapshots")
+	if _, err := collect(rows, err, func(rows *sql.Rows) (k key, err error) {
+		var yen int64
+		err = rows.Scan(&k.date, &k.class, &yen)
+		known[k] = yen
+		return k, err
+	}); err != nil {
+		return nil, err
+	}
+	var add []pluginkit.AssetClassTotal
+	for _, a := range assets {
+		k := key{a.Date.String(), a.Class}
+		yen, ok := known[k]
+		switch {
+		case !ok:
+			known[k] = a.AmountJPY
+			add = append(add, a)
+			res.Inserted++
+		case yen == a.AmountJPY:
+			res.AlreadyStored++
+		default:
+			res.Different++
+			res.DifferentLines = append(res.DifferentLines, a.Line)
+		}
+	}
+	return add, nil
 }
 
 // storedRow is what an import has to know about a stored row. The contents are as
@@ -386,10 +462,10 @@ func insertBatch(tx *sql.Tx, f ImportFile, sourcePeriod sql.NullString, res Impo
 		to = sql.NullString{String: c.To.String(), Valid: true}
 	}
 	r, err := tx.Exec(`INSERT INTO import_batches (plugin_id, file_name, file_sha256, file_key, file_time,
-			source_period, coverage_from, coverage_to, imported_at, inserted, already_stored, different)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			source_period, coverage_from, coverage_to, imported_at, inserted, already_stored, different, skipped)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		f.PluginID, f.Name, f.SHA256, fileKey(f), timeText(f.Time), sourcePeriod, from, to, timeText(time.Now()),
-		res.Inserted, res.AlreadyStored, res.Different)
+		res.Inserted, res.AlreadyStored, res.Different, res.Skipped)
 	if err != nil {
 		return 0, fmt.Errorf("database: %w", err)
 	}

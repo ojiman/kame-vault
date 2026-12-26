@@ -74,6 +74,6 @@ func (s *Store) AddMatched(batch int64, line int) error {
 			timeText(time.Now()), batch, line); err != nil {
 			return fmt.Errorf("database: %w", err)
 		}
-		return checkMigration(tx)
+		return checkMigration(tx, s.migration)
 	})
 }

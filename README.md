@@ -14,7 +14,9 @@ A self-hosted app for household accounts and asset tracking, for users in Japan.
 
 ## Status
 
-Design phase. No code yet. The design is made in public, in pull requests.
+In development. The import of statement files and the move from Money Forward ME
+work on the command line ([setup guide](docs/setup.md)). There are no pages and no
+plugins for banks or cards yet. The design is made in public, in pull requests.
 
 ## How this project is built
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ojiman/kame-vault/internal/config"
 	"github.com/ojiman/kame-vault/internal/importer"
+	"github.com/ojiman/kame-vault/internal/migrate"
 	"github.com/ojiman/kame-vault/internal/money"
 	"github.com/ojiman/kame-vault/internal/store"
 	"github.com/ojiman/kame-vault/pluginkit"
@@ -35,6 +36,10 @@ const usage = `kv keeps household accounts on your own computer.
         show rows that were not added, because an equal row is stored
   kv matched add <batch>:<line>
         add such a row as a separate purchase
+  kv migrate confirm
+        confirm that the last Money Forward ME file is complete
+  kv verify mf_me <folder>
+        compare the database with the Money Forward ME files in a folder
   kv config check
         check kv.json
 
@@ -43,6 +48,9 @@ The data folder is set by KV_DATA_DIR.
 
 // errUsage means that the command line itself is wrong.
 type errUsage struct{ error }
+
+// errPublic is an error without names of accounts, files, or folders.
+type errPublic struct{ error }
 
 // errShown means that the output already says what went wrong.
 var errShown = errors.New("already shown")
@@ -58,6 +66,8 @@ func Run(args []string, env Env) int {
 	case errors.As(err, &errUsage{}):
 		fmt.Fprintf(env.Stderr, "kv: %s\n\n%s", clean(err.Error()), usage)
 		return 2
+	case !env.Terminal && !errors.As(err, &errPublic{}):
+		err = errors.New("kv stopped because of a problem with the data folder; run this command at a terminal to see it")
 	}
 	for line := range strings.SplitSeq(err.Error(), "\n") {
 		fmt.Fprintf(env.Stderr, "kv: %s\n", clean(line))
@@ -77,6 +87,10 @@ func run(args []string, env Env) error {
 		return matchedList(args[2:], env)
 	case command == "matched add" && len(args) == 3:
 		return matchedAdd(args[2], env)
+	case command == "migrate confirm" && len(args) == 2:
+		return migrateConfirm(env)
+	case command == "verify mf_me" && len(args) == 3:
+		return verify(args[2], env)
 	case command == "config check" && len(args) == 2:
 		return configCheck(env)
 	}
@@ -87,14 +101,14 @@ func run(args []string, env Env) error {
 // or a script has no terminal.
 func needsPerson(env Env) error {
 	if !env.Terminal {
-		return errors.New("this command is for a person at a terminal")
+		return errPublic{errors.New("this command is for a person at a terminal")}
 	}
 	return nil
 }
 
 func open(env Env) (*store.Store, error) {
 	if env.DataDir == "" {
-		return nil, errors.New("set KV_DATA_DIR to your data folder first")
+		return nil, errPublic{errors.New("set KV_DATA_DIR to your data folder first")}
 	}
 	cfg, err := config.Load(env.DataDir)
 	if err != nil {
@@ -162,15 +176,19 @@ func runImport(args []string, env Env) error {
 	return nil
 }
 
-// printReport shows names, lines, and counts, never amounts or descriptions. Only
-// a person also sees what the plugin wrote.
+// printReport shows file names, lines, and counts, never amounts or descriptions.
+// Only a person also sees names of accounts and what the plugin wrote.
 func printReport(w io.Writer, r importer.FileReport, dryRun, person bool) {
 	line := func(format string, args ...any) { fmt.Fprintf(w, "  "+format+"\n", args...) }
 	fmt.Fprintf(w, "%s: ", clean(r.File))
 	switch r.Status {
 	case importer.Refused:
 		fmt.Fprintln(w, "REFUSED, nothing was stored")
-		line("%s", clean(r.Reason))
+		if person {
+			line("%s", clean(r.Reason))
+		} else {
+			line("%s", clean(r.PublicReason))
+		}
 	case importer.AlreadyImported:
 		fmt.Fprintln(w, "already imported, nothing to do")
 	default:
@@ -193,6 +211,18 @@ func printReport(w io.Writer, r importer.FileReport, dryRun, person bool) {
 		if r.NotConverted > 0 {
 			line("%d in foreign money without an exchange rate; they are not in the totals", r.NotConverted)
 		}
+	}
+	account := func(id string) string {
+		if person {
+			return "account " + clean(id)
+		}
+		return "one account" // its ID is not for an AI
+	}
+	for _, g := range r.Gaps {
+		line("MISSING DAYS: %s has no file for %s to %s; download it and import it", account(g.Account), g.Days.From, g.Days.To)
+	}
+	for _, id := range r.Unchecked {
+		line("note: the files of %s do not say which days they cover, so kv cannot see if a later file is missing", account(id))
 	}
 	for _, warning := range r.Warnings {
 		line("note: %s", clean(warning))
@@ -276,6 +306,60 @@ func matchedAdd(arg string, env Env) error {
 		return err
 	}
 	fmt.Fprintf(env.Stdout, "Added %d:%d as a separate purchase.\n", batch, line)
+	return nil
+}
+
+func migrateConfirm(env Env) error {
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	c, err := migrate.Confirm(s)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(env.Stdout, `Confirmed: %s was exported on %s or later, so it has all of the ME period %s.
+From %s on, only the new files count. After the next import this cannot be changed.
+If the file is older than that, export it again, put it in the inbox, and run this again.
+`, clean(c.File), c.Date, c.Cutover, c.Date)
+	return nil
+}
+
+// verify writes only periods and counts to the standard output, so that the user can
+// show it to others. Errors go to the other output: they can have names.
+func verify(folder string, env Env) error {
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	results, err := migrate.Verify(s, folder)
+	if err != nil {
+		return err
+	}
+	same := true
+	for _, r := range results {
+		name := r.Period
+		if name == "" {
+			name = "asset history"
+		}
+		if r.Same() {
+			fmt.Fprintf(env.Stdout, "%s: ok\n", name)
+			continue
+		}
+		same = false
+		fmt.Fprintf(env.Stdout, "%s: DIFFERENT: %d missing, %d extra, %d changed\n", name, r.Missing, r.Extra, r.Changed)
+	}
+	if !same {
+		return errShown
+	}
 	return nil
 }
 

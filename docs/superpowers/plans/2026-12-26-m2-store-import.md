@@ -106,7 +106,7 @@ type FileReport struct {
 }
 
 // internal/migrate
-func Confirm(s *store.Store) error
+func Confirm(s *store.Store) (Confirmation, error)
 func Verify(s *store.Store, folder string) ([]PeriodResult, error)
 
 // internal/cli: argument parsing and text output. cmd/kv only calls it.
@@ -194,16 +194,18 @@ real card plugin comes in M5.
 
 ### PR C: Migration
 
-- [ ] **Task 4: Acceptance tests and stubs.** `tests/acceptance/m2migrate/`. Owner
+- [x] **Task 4: Acceptance tests and stubs.** `tests/acceptance/m2migrate/`. Owner
   review, then lock.
   - Every case in the "Migration" row of design §13, except the two that need
     M3 or M4 actions (a rule, leaving a row out); for these the test changes the
     stored value directly.
   - *The rule for ME accounts*: tried from every side, always refused with nothing
     changed: cutover label before stored ME rows; ME period rule changed so that
-    a stored row falls on or after the cutover; adding a matched row; a new `mf_me`
+    a stored row falls on or after the cutover; a new `mf_me`
     ref for an account that already has rows from a new source. The last one stops
     when kv opens the database, and the new ref is not stored.
+    Adding a matched row cannot break the rule: an equal row with the same date is
+    stored already. So the test only checks that it works after the cutover.
   - *Period settings changed*: `source_period` stays as it is.
   - *Gap warning*, cutover on the 25th, first file from the 28th: repeated for a
     later file; still there after a file for the 20th to the 24th, and after one
@@ -220,8 +222,8 @@ real card plugin comes in M5.
     flag changed, two amounts changed so that the sum stays the same, a row
     replaced by one with another ID and the same amount.
   - *Verify output*: no amount, description, account name, or path in it.
-- [ ] **Task 5: Cutover, confirm, verify.** As in §6.7.
-- [ ] **Task 6: Setup guide.** `docs/setup.md`: example `kv.json`, a trial run in a
+- [x] **Task 5: Cutover, confirm, verify.** As in §6.7.
+- [ ] **Task 6: Setup guide.** `docs/setup.md` (written; the owner's trial is open): example `kv.json`, a trial run in a
   throwaway data folder, and the real migration. Then the owner runs the trial
   with their own export.
 

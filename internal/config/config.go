@@ -27,6 +27,7 @@ type Config struct {
 	Accounts    []Account
 	AccountRefs []AccountRef
 	Period      period.Rule
+	Migration   Migration
 	Fingerprint string // changes with every change of the file
 
 	path string // empty if it was not read from a file
@@ -43,6 +44,19 @@ type Account struct {
 	OpenedAt    string `json:"opened_at"`   // YYYY-MM-DD, or empty if not known
 	ClosedAt    string `json:"closed_at"`   // YYYY-MM-DD, or empty if open
 	IsLiability bool   `json:"is_liability"`
+}
+
+// Migration is about the move from Money Forward ME (design §6.7).
+type Migration struct {
+	MEPeriod *period.Rule // the period rule that the user had in ME; nil if not set
+	StartDay int          // MEPeriod as it is in kv.json
+	Shift    string
+	Cutover  *pluginkit.Period // the last ME period that is used; nil if not set
+}
+
+// CutoverDate is the first day of the new sources: the start of the next ME period.
+func (m Migration) CutoverDate() (pluginkit.Date, error) {
+	return m.MEPeriod.Start(m.Cutover.Next())
 }
 
 // AccountRef says which account a plugin means by a name in its files.
@@ -107,6 +121,13 @@ func parse(data []byte) (*Config, error) {
 			StartDay int    `json:"start_day"`
 			Shift    string `json:"shift"`
 		} `json:"period"`
+		Migration struct {
+			MEPeriod *struct {
+				StartDay int    `json:"start_day"`
+				Shift    string `json:"shift"`
+			} `json:"me_period"`
+			Cutover string `json:"cutover"`
+		} `json:"migration"`
 	}
 	file.Period.StartDay, file.Period.Shift = 1, "none"
 
@@ -177,9 +198,37 @@ func parse(data []byte) (*Config, error) {
 	if err != nil {
 		problem("period: %w", err)
 	}
+	var migration Migration
+	if me := file.Migration.MEPeriod; me != nil {
+		shift, ok := shifts[me.Shift]
+		if !ok {
+			problem("migration.me_period: unknown shift %q", me.Shift)
+		}
+		rule, err := period.NewRule(me.StartDay, shift, period.DefaultCalendar())
+		if err != nil {
+			problem("migration.me_period: %w", err)
+		}
+		migration = Migration{MEPeriod: &rule, StartDay: me.StartDay, Shift: me.Shift}
+	}
+	if file.Migration.Cutover != "" {
+		label, err := pluginkit.ParsePeriod(file.Migration.Cutover)
+		switch {
+		case err != nil:
+			problem("migration.cutover: not a period in the form YYYY-MM")
+		case migration.MEPeriod == nil:
+			problem("migration.cutover needs migration.me_period")
+		default:
+			migration.Cutover = &label
+		}
+	}
+	if len(errs) == 0 && migration.Cutover != nil {
+		if _, err := migration.CutoverDate(); err != nil {
+			problem("migration.cutover: %w", err)
+		}
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return &Config{Accounts: file.Accounts, AccountRefs: file.AccountRefs, Period: rule,
-		Fingerprint: fingerprint(data)}, nil
+		Migration: migration, Fingerprint: fingerprint(data)}, nil
 }
