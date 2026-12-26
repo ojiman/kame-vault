@@ -155,7 +155,10 @@ func (s *Store) applyCutover(tx *sql.Tx, f ImportFile, rows []row) ([]row, *Cuto
 	// The time of an imported file does not count: the same bytes may have been
 	// exported again later, and that is what the user confirmed.
 	if file.Result != nil && tooEarly(file.Time, c.Date) || fromME && *period == c.Label && tooEarly(f.Time, c.Date) {
-		return nil, nil, refuse(exportedTooEarly, file.Name, c.Date)
+		return nil, nil, Refusal{
+			Reason: fmt.Sprintf(exportedTooEarly, file.Name, c.Date),
+			Public: fmt.Sprintf(exportedTooEarly, "the ME file of the cutover period", c.Date),
+		}
 	}
 	if fromME {
 		if err := checkMEPeriod(s.migration, c, *period, rows); err != nil {
@@ -227,7 +230,7 @@ func findMEFile(tx *sql.Tx, p pluginkit.Period, inInbox FindMEFile) (*MEFile, er
 	if inInbox != nil {
 		f, err := inInbox(p)
 		if err != nil {
-			return nil, refuse("%s", err)
+			return nil, Refusal{Reason: err.Error(), Public: "kv cannot read an ME file in the inbox; it could be the one of the cutover period"}
 		}
 		if f != nil {
 			return f, nil

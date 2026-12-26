@@ -14,9 +14,10 @@ import (
 	"github.com/ojiman/kame-vault/plugins/mfme"
 )
 
-// MEFiles reads all Money Forward ME files in a folder. A file that only looks like
-// one is an error: it can be the file of a month that would be missing. Errors
-// name files and lines, but no folders and no contents.
+// MEFiles reads all Money Forward ME files in a folder: those that kv import --inbox
+// would take. Anything else that looks like one is an error, because it can be the
+// file of a month that would be missing. Errors name files and lines, but no folders
+// and no contents.
 func MEFiles(folder string) ([]store.MEFile, error) {
 	entries, err := os.ReadDir(folder)
 	if err != nil {
@@ -37,6 +38,12 @@ func MEFiles(folder string) ([]store.MEFile, error) {
 		}
 		if !mfme.LooksLikeExport(f.name, f.data[:min(len(f.data), headSize)]) {
 			continue
+		}
+		if !e.Type().IsRegular() {
+			return nil, fmt.Errorf("%s: %s", f.name, isLink)
+		}
+		if !mfme.New().Detect(f.name, f.data[:min(len(f.data), headSize)]) {
+			return nil, fmt.Errorf("%s looks like an ME file, but its name or its first line is different", f.name)
 		}
 		result, err := parseME(f)
 		if err != nil {

@@ -24,6 +24,9 @@ const (
 	asideDir   = "aside" // aside/<number>/<file name>: on the way out of the inbox
 )
 
+// isLink is why kv takes no links from the inbox: it could not move the file away.
+const isLink = "this is a link or something else, not a file; put the file itself here"
+
 // Inbox imports every file in the inbox folder of the data folder, and removes
 // those that are imported and archived. Files left over from an interrupted run
 // come first. Only one kv does this at a time; another one waits.
@@ -48,14 +51,17 @@ func Inbox(s *store.Store, o Options) ([]FileReport, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("the inbox cannot be read: %w", err)
 	}
+	var reports []FileReport
 	for _, e := range entries {
-		// Hidden files are not from the user: .DS_Store, downloads that still run.
-		if e.Type().IsRegular() && !strings.HasPrefix(e.Name(), ".") {
+		switch {
+		case strings.HasPrefix(e.Name(), "."): // not from the user: .DS_Store, downloads that still run
+		case e.Type().IsRegular():
 			paths = append(paths, filepath.Join(s.Dir(), inboxDir, e.Name()))
+		case !e.IsDir():
+			reports = append(reports, FileReport{File: e.Name(), Reason: isLink, PublicReason: isLink})
 		}
 	}
 
-	var reports []FileReport
 	for _, path := range paths {
 		f, err := read(path)
 		if errors.Is(err, fs.ErrNotExist) {

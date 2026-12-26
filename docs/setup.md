@@ -84,7 +84,7 @@ says how many rows are missing, extra, or changed.
 | rows are outside the ME period | `me_period` is not the setting that you had in ME |
 | the migration cutover is not confirmed | run `kv migrate confirm`. kv asks again if the ME file or `kv.json` changed |
 | … is from before … | the file is too old. Export the month again, and put it in the inbox |
-| … looks like an ME file, but kv cannot read it | download it again. A name like `mf_cf_2026-11 (1).csv` has to be corrected |
+| … looks like an ME file, but … | download it again. A name like `mf_cf_2026-11 (1).csv` has to be corrected |
 
 A refused file stays in the inbox, and nothing of it is stored.
 

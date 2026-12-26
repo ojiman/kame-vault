@@ -101,6 +101,7 @@ func TestBrokenMEFile(t *testing.T) {
 		"other upper case":  {"MF_CF_2026-11.CSV", good},
 		"other name":        {"november.csv", good},
 		"asset history too": {"mf_asset_history_x.csv", "broken"},
+		"other columns":     {november, strings.NewReplacer(`"メモ","振替","ID"`, `"振替","メモ","ID"`, `"","0","n1"`, `"0","","n1"`).Replace(good)},
 	} {
 		dir := t.TempDir()
 		s := open(t, dir, "none", "")
@@ -204,5 +205,63 @@ func TestNamesAreForAPersonOnly(t *testing.T) {
 	}
 	if out := kv(false); strings.Contains(out, dir) || !strings.Contains(out, "at a terminal") {
 		t.Errorf("without a terminal: %s", out)
+	}
+}
+
+// What can be confirmed is what the inbox import takes. A link is not, and it is
+// reported, so the month does not go missing without a word.
+func TestLinkInTheInbox(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir, "none", "2026-11")
+	inbox := filepath.Join(dir, "inbox")
+	put(t, inbox, "mf_cf_2026-10.csv", header)
+	real := put(t, t.TempDir(), november, header+row("2026/11/10", "Example Card", "n1"))
+	if err := os.Symlink(real, filepath.Join(inbox, november)); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := migrate.Confirm(s); err == nil {
+		t.Errorf("confirmed: %+v", c)
+	}
+	reports, err := importer.Inbox(s, options)
+	if err != nil || len(reports) != 2 {
+		t.Fatalf("%+v, %v", reports, err)
+	}
+	for _, r := range reports {
+		if r.Status != importer.Refused {
+			t.Errorf("%+v", r)
+		}
+	}
+	if _, err := os.Stat(real); err != nil {
+		t.Errorf("the file behind the link: %v", err)
+	}
+}
+
+// The reason why one file is refused can be another file. Its name is for a person.
+func TestReasonsWithTheNameOfAnotherFile(t *testing.T) {
+	early := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
+	for name, change := range map[string]func(inbox string) (other string){
+		"broken": func(inbox string) string {
+			put(t, inbox, "mf_cf_2026-11_SECRET BANK.csv", "broken")
+			return "SECRET BANK"
+		},
+		"too early": func(inbox string) string {
+			if err := os.Chtimes(filepath.Join(inbox, november), early, early); err != nil {
+				t.Fatal(err)
+			}
+			return november
+		},
+	} {
+		dir := t.TempDir()
+		s := open(t, dir, "none", "2026-11")
+		inbox := filepath.Join(dir, "inbox")
+		put(t, inbox, november, header)
+		if _, err := migrate.Confirm(s); err != nil {
+			t.Fatal(err)
+		}
+		other := change(inbox)
+		r := load(t, s, put(t, t.TempDir(), "mf_cf_2026-10.csv", header))
+		if r.Status != importer.Refused || !strings.Contains(r.Reason, other) || r.PublicReason == "" || strings.Contains(r.PublicReason, other) {
+			t.Errorf("%s: %+v", name, r)
+		}
 	}
 }

@@ -211,6 +211,8 @@ func TestFileIsGoneAfterReading(t *testing.T) {
 	}
 }
 
+// Hidden files and folders are left alone. A link is not followed, but reported:
+// the user thinks that the file is there.
 func TestInboxTakesFilesOnly(t *testing.T) {
 	s, o := newStore(t)
 	dir := filepath.Join(s.Dir(), inboxDir)
@@ -221,8 +223,11 @@ func TestInboxTakesFilesOnly(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, "link.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if r := inbox(t, s, o); len(r) != 0 {
+	if r := inbox(t, s, o); len(r) != 1 || r[0].File != "link.txt" || r[0].Status != Refused {
 		t.Errorf("%+v", r)
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Error(err)
 	}
 }
 

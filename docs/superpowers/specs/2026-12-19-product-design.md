@@ -521,6 +521,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   - A file that looks like an ME file by its name or first line, but cannot be read,
     is never passed over: `kv migrate confirm`, `kv verify`, and every import that
     needs the cutover stop and name it. It can be the file of a missing month.
+    What `kv migrate confirm` accepts is exactly what `kv import --inbox` takes. A
+    link in the inbox is reported as refused.
   - Every ME row needs an ID. Without one, kv could not see if a row is missing or
     there twice.
   - **The cutover cannot be before ME rows that are already stored.** ME files can
