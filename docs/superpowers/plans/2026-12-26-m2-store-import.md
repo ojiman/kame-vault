@@ -118,7 +118,7 @@ real card plugin comes in M5.
 
 ### PR B: Import
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m2import/`. Owner
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m2import/`. Owner
   review, then lock. The tests, one line each:
   - *Same file twice*: the second import adds nothing and says so. With `Again` it
     also adds nothing.
@@ -180,13 +180,13 @@ real card plugin comes in M5.
   - *Period settings changed*: `period` is recalculated.
   - *Foreign money*: stored with `amount_jpy` NULL and counted in the report.
   - *Files are private*: database and archive have mode `0600`.
-- [ ] **Task 2: Config and store.** Schema v1: `accounts`, `account_refs`,
+- [x] **Task 2: Config and store.** Schema v1: `accounts`, `account_refs`,
   `import_batches` (with coverage and file time), `transactions` (with
   `source_*` and `identity_key`), `matched_rows`, `asset_class_snapshots`, and the
   first and last date of each account in each file (for the gap warning). An
   account that has rows cannot disappear from `kv.json`. A database from a newer
   kv is refused.
-- [ ] **Task 3: Import and CLI.** Archive, choose plugin, parse, find duplicates,
+- [x] **Task 3: Import and CLI.** Archive, choose plugin, parse, find duplicates,
   store, report. `kv import`, `kv matched`, `kv config check`. Commands for a person
   refuse without a terminal, except `kv import --inbox` (§8).
 

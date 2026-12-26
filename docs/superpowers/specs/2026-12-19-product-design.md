@@ -117,8 +117,10 @@ Package layout **[Builder]**:
 ```
 cmd/kv/              CLI entry point
 internal/period/     closing period function + holiday calendar
-internal/store/      SQLite schema, migrations (embedded SQL), queries
-internal/importer/   pipeline: archive, decode, parse, normalize, dedupe, classify, report, commit
+internal/config/     reads kv.json
+internal/store/      SQLite schema, migrations (embedded SQL), queries, duplicate rules
+internal/importer/   pipeline: choose plugin, parse, archive, store, report; the inbox
+internal/cli/        commands and their output
 internal/web/        kv serve, html/template, embedded assets
 pluginkit/           the plugin contract and helpers (public API for plugins)
 plugins/<id>/        one package per institution
@@ -168,7 +170,7 @@ type Result struct {
 }
 
 type Transaction struct {
-    Line        int       // line number in the source file
+    Line        int       // line number in the source file, different for every row
     AccountRef  string    // how the file names the account (see 5.4)
     Date        civil.Date
     Amount      Money     // minor units + currency; negative = money out
@@ -262,7 +264,8 @@ The earlier data model stays, with these changes.
 | `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Entered by hand or read from a bank CSV. |
-| `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), raw path, counts, status |
+| `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts. The archive path follows from the hash and the name |
+| `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
 | `share_runs`, `share_items` | approved share runs (8): run ID, created, state; item ID → original description |
 | `matched_rows` | rows not added because an equal row is stored (6.4): batch, line, parsed values, `added_at` when the user added it anyway |
 

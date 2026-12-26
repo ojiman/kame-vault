@@ -94,7 +94,7 @@ type Hints struct {
 
 // Transaction is one row of a statement.
 type Transaction struct {
-	Line        int // line in the file where the row starts, from 1
+	Line        int // line in the file where the row starts, from 1; different for every row
 	AccountRef  string
 	Date        Date
 	Amount      Money

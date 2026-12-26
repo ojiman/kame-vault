@@ -2,8 +2,18 @@
 package cli
 
 import (
+	"errors"
+	"flag"
+	"fmt"
 	"io"
+	"strconv"
+	"strings"
+	"unicode"
 
+	"github.com/ojiman/kame-vault/internal/config"
+	"github.com/ojiman/kame-vault/internal/importer"
+	"github.com/ojiman/kame-vault/internal/money"
+	"github.com/ojiman/kame-vault/internal/store"
 	"github.com/ojiman/kame-vault/pluginkit"
 )
 
@@ -15,5 +25,299 @@ type Env struct {
 	Stdout, Stderr io.Writer
 }
 
+const usage = `kv keeps household accounts on your own computer.
+
+  kv import [--plugin <id>] [--again] [--dry-run] <file>...
+        import statement files
+  kv import --inbox [--dry-run]
+        import every file in the inbox folder and move it to the archive
+  kv matched list [<batch>]
+        show rows that were not added, because an equal row is stored
+  kv matched add <batch>:<line>
+        add such a row as a separate purchase
+  kv config check
+        check kv.json
+
+The data folder is set by KV_DATA_DIR.
+`
+
+// errUsage means that the command line itself is wrong.
+type errUsage struct{ error }
+
+// errShown means that the output already says what went wrong.
+var errShown = errors.New("already shown")
+
 // Run runs one command and returns the exit code: 0 only if all of it worked.
-func Run(args []string, env Env) int { return 1 }
+func Run(args []string, env Env) int {
+	err := run(args, env)
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errShown):
+		return 1
+	case errors.As(err, &errUsage{}):
+		fmt.Fprintf(env.Stderr, "kv: %s\n\n%s", clean(err.Error()), usage)
+		return 2
+	}
+	for line := range strings.SplitSeq(err.Error(), "\n") {
+		fmt.Fprintf(env.Stderr, "kv: %s\n", clean(line))
+	}
+	return 1
+}
+
+func run(args []string, env Env) error {
+	command := strings.Join(args[:min(len(args), 2)], " ")
+	switch {
+	case len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h":
+		fmt.Fprint(env.Stdout, usage)
+		return nil
+	case args[0] == "import":
+		return runImport(args[1:], env)
+	case command == "matched list" && len(args) <= 3:
+		return matchedList(args[2:], env)
+	case command == "matched add" && len(args) == 3:
+		return matchedAdd(args[2], env)
+	case command == "config check" && len(args) == 2:
+		return configCheck(env)
+	}
+	return errUsage{errors.New("unknown command, or wrong number of arguments")}
+}
+
+// needsPerson stops commands that show or decide something (design §8). An agent
+// or a script has no terminal.
+func needsPerson(env Env) error {
+	if !env.Terminal {
+		return errors.New("this command is for a person at a terminal")
+	}
+	return nil
+}
+
+func open(env Env) (*store.Store, error) {
+	if env.DataDir == "" {
+		return nil, errors.New("set KV_DATA_DIR to your data folder first")
+	}
+	cfg, err := config.Load(env.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	return store.Open(env.DataDir, cfg)
+}
+
+func runImport(args []string, env Env) error {
+	o := importer.Options{Plugins: env.Plugins}
+	flags := flag.NewFlagSet("import", flag.ContinueOnError)
+	flags.SetOutput(io.Discard) // Run prints the error
+	inbox := flags.Bool("inbox", false, "")
+	flags.StringVar(&o.PluginID, "plugin", "", "")
+	flags.BoolVar(&o.Again, "again", false, "")
+	flags.BoolVar(&o.DryRun, "dry-run", false, "")
+	// The flag package stops at the first file, but flags may come after it.
+	var files []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			return errUsage{err}
+		}
+		if flags.NArg() == 0 {
+			break
+		}
+		files = append(files, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
+	switch {
+	case *inbox && (len(files) > 0 || o.PluginID != "" || o.Again):
+		return errUsage{errors.New("--inbox takes no files, no --plugin, and no --again")}
+	case !*inbox && len(files) == 0:
+		return errUsage{errors.New("import what? Give files, or --inbox")}
+	}
+	if !*inbox {
+		if err := needsPerson(env); err != nil {
+			return err
+		}
+	}
+
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	var reports []importer.FileReport
+	if *inbox {
+		reports, err = importer.Inbox(s, o)
+	} else {
+		reports, err = importer.Files(s, files, o)
+	}
+	refused := false
+	for _, r := range reports {
+		printReport(env.Stdout, r, o.DryRun)
+		refused = refused || r.Status == importer.Refused
+	}
+	switch {
+	case err != nil:
+		return err
+	case refused:
+		return errShown
+	case len(reports) == 0:
+		fmt.Fprintln(env.Stdout, "The inbox is empty.")
+	}
+	return nil
+}
+
+// printReport shows names, lines, and counts. Never amounts or descriptions.
+func printReport(w io.Writer, r importer.FileReport, dryRun bool) {
+	line := func(format string, args ...any) { fmt.Fprintf(w, "  "+format+"\n", args...) }
+	fmt.Fprintf(w, "%s: ", clean(r.File))
+	switch r.Status {
+	case importer.Refused:
+		fmt.Fprintln(w, "REFUSED, nothing was stored")
+		line("%s", clean(r.Reason))
+		return
+	case importer.AlreadyImported:
+		fmt.Fprintln(w, "already imported, nothing to do")
+	default:
+		if dryRun {
+			fmt.Fprintln(w, "dry run, nothing was stored")
+		} else {
+			fmt.Fprintf(w, "imported as batch %d\n", r.Batch)
+		}
+		line("%d new", r.Inserted)
+		if r.AlreadyStored > 0 {
+			line("%d already stored", r.AlreadyStored)
+		}
+		if r.Different > 0 {
+			line("%d different from what is stored; the stored rows stay as they are. Lines: %s",
+				r.Different, strings.Trim(fmt.Sprint(r.DifferentLines), "[]"))
+		}
+		if r.SkippedByCutover > 0 {
+			line("%d skipped, because of the migration cutover", r.SkippedByCutover)
+		}
+		if r.NotConverted > 0 {
+			line("%d in foreign money without an exchange rate; they are not in the totals", r.NotConverted)
+		}
+	}
+	for _, warning := range r.Warnings {
+		line("note: %s", clean(warning))
+	}
+}
+
+func matchedList(args []string, env Env) error {
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	only := int64(0)
+	if len(args) == 1 {
+		n, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil || n < 1 {
+			return errUsage{errors.New("the batch is a number from the import report")}
+		}
+		only = n
+	}
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	rows, err := s.Matched()
+	if err != nil {
+		return err
+	}
+	shown := 0
+	for _, m := range rows {
+		if only != 0 && m.Batch != only {
+			continue
+		}
+		amount, err := formatMoney(m.Amount)
+		if err != nil {
+			return err
+		}
+		state := fmt.Sprintf("%d stored", m.Stored)
+		if m.Added {
+			state += ", this one was added"
+		}
+		fmt.Fprintf(env.Stdout, "%d:%d  %s  %s  %s  [%s, %s]  %s\n",
+			m.Batch, m.Line, m.Date, amount, clean(m.Description), clean(m.Account), clean(m.File), state)
+		shown++
+	}
+	if shown == 0 {
+		fmt.Fprintln(env.Stdout, "There are no such rows.")
+	}
+	return nil
+}
+
+func matchedAdd(arg string, env Env) error {
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	b, l, _ := strings.Cut(arg, ":")
+	batch, err1 := strconv.ParseInt(b, 10, 64)
+	line, err2 := strconv.Atoi(l)
+	if err1 != nil || err2 != nil {
+		return errUsage{errors.New("the row is <batch>:<line>, as shown by kv matched list")}
+	}
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	rows, err := s.Matched()
+	if err != nil {
+		return err
+	}
+	for _, m := range rows {
+		if m.Batch == batch && m.Line == line && !m.Added {
+			fmt.Fprintf(env.Stdout, "Equal rows stored before: %d\n", m.Stored)
+		}
+	}
+	if err := s.AddMatched(batch, line); err != nil {
+		return err
+	}
+	fmt.Fprintf(env.Stdout, "Added %d:%d as a separate purchase.\n", batch, line)
+	return nil
+}
+
+func configCheck(env Env) error {
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	s, err := open(env) // also compares the settings with the stored rows
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	fmt.Fprintln(env.Stdout, "kv.json is fine.")
+	return nil
+}
+
+// formatMoney writes an amount for people: "-1,234 JPY", "-12.50 USD".
+func formatMoney(m pluginkit.Money) (string, error) {
+	digits, err := money.MinorDigits(m.Currency)
+	if err != nil {
+		return "", err
+	}
+	text := strconv.FormatInt(m.Minor, 10)
+	sign := ""
+	if text[0] == '-' {
+		sign, text = "-", text[1:]
+	}
+	for len(text) <= digits {
+		text = "0" + text
+	}
+	whole, fraction := text[:len(text)-digits], text[len(text)-digits:]
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if fraction != "" {
+		fraction = "." + fraction
+	}
+	return sign + whole + fraction + " " + m.Currency, nil
+}
+
+// clean removes control characters. A text from a file must not be able to send
+// commands to the terminal.
+func clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, s)
+}

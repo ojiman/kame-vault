@@ -3,7 +3,14 @@
 package importer
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/ojiman/kame-vault/internal/store"
 	"github.com/ojiman/kame-vault/pluginkit"
@@ -45,14 +52,115 @@ type FileReport struct {
 	Reason         string // why the file was refused
 }
 
-// Files imports the given files. The files stay where they are.
+// Files imports the given files. The files stay where they are. In a dry run,
+// each file is compared with what is stored now, not with the other files.
 func Files(s *store.Store, paths []string, o Options) ([]FileReport, error) {
-	return nil, errors.New("not implemented")
+	var reports []FileReport
+	for _, path := range paths {
+		f, err := read(path)
+		if err != nil {
+			reports = append(reports, FileReport{File: filepath.Base(path), Reason: "the file cannot be read"})
+			continue
+		}
+		r, err := importFile(s, f, o)
+		if err != nil {
+			return reports, err
+		}
+		reports = append(reports, r)
+	}
+	return reports, nil
 }
 
-// Inbox imports every file in the inbox folder of the data folder, and removes
-// those that are imported and archived. Files left over from an interrupted run
-// come first.
-func Inbox(s *store.Store, o Options) ([]FileReport, error) {
-	return nil, errors.New("not implemented")
+// file is a file as it was when kv read it. Everything is done with these bytes,
+// because the file on the disk can change at any time.
+type file struct {
+	name string // without folder
+	data []byte
+	time time.Time
+}
+
+func (f file) sha256() string {
+	sum := sha256.Sum256(f.data)
+	return hex.EncodeToString(sum[:])
+}
+
+func read(path string) (file, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return file{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return file{}, errors.New("not a file")
+	}
+	data, err := os.ReadFile(path)
+	return file{filepath.Base(path), data, info.ModTime()}, err
+}
+
+// importFile returns an error only if kv itself has a problem. A problem with the
+// file is in the report.
+func importFile(s *store.Store, f file, o Options) (FileReport, error) {
+	report := FileReport{File: f.name}
+	refused := func(reason string) (FileReport, error) {
+		report.Reason = reason
+		return report, nil
+	}
+	p, err := choosePlugin(f, o)
+	if err != nil {
+		return refused(err.Error())
+	}
+	result, err := p.Parse(bytes.NewReader(f.data), f.name)
+	if err != nil {
+		return refused(err.Error())
+	}
+	res, err := s.Import(store.ImportFile{
+		PluginID: p.Info().ID, Name: f.name, SHA256: f.sha256(), Time: f.time, Result: result,
+		DryRun: o.DryRun, Again: o.Again,
+	}, func() error { return archive(s.Dir(), f) })
+	if refusal := (store.Refusal{}); errors.As(err, &refusal) {
+		return refused(refusal.Reason)
+	}
+	if err != nil {
+		return report, fmt.Errorf("%s: %w", f.name, err)
+	}
+	if res.AlreadyImported {
+		report.Status = AlreadyImported
+		return report, nil
+	}
+	report.Status = Imported
+	report.Batch = res.Batch
+	report.Inserted, report.AlreadyStored, report.Different = res.Inserted, res.AlreadyStored, res.Different
+	report.NotConverted, report.DifferentLines = res.NotConverted, res.DifferentLines
+	for _, w := range result.Warnings {
+		report.Warnings = append(report.Warnings, fmt.Sprintf("line %d: %s", w.Line, w.Message))
+	}
+	return report, nil
+}
+
+// notYet is refused until the migration rules exist (M2, PR C). Without a cutover,
+// the same purchases could come in from two sources.
+const notYet = "mf_me"
+
+func choosePlugin(f file, o Options) (pluginkit.Plugin, error) {
+	var found []pluginkit.Plugin
+	head := f.data[:min(len(f.data), 4096)]
+	for _, p := range o.Plugins {
+		if o.PluginID == p.Info().ID || o.PluginID == "" && p.Detect(f.name, head) {
+			found = append(found, p)
+		}
+	}
+	var ids []string
+	for _, p := range found {
+		ids = append(ids, p.Info().ID)
+	}
+	switch {
+	case len(found) == 0 && o.PluginID != "":
+		return nil, fmt.Errorf("there is no plugin %q", o.PluginID)
+	case len(found) == 0:
+		return nil, errors.New("no plugin can read this file")
+	case len(found) > 1:
+		return nil, fmt.Errorf("more than one plugin can read this file: %q; choose one with --plugin", ids)
+	case ids[0] == notYet:
+		return nil, fmt.Errorf("%s files cannot be imported yet", notYet)
+	}
+	return found[0], nil
 }

@@ -2,11 +2,156 @@
 // writes it.
 package config
 
-import "errors"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/ojiman/kame-vault/internal/money"
+	"github.com/ojiman/kame-vault/internal/period"
+	"github.com/ojiman/kame-vault/pluginkit"
+)
+
+// FileName is the name of the settings file in the data folder.
+const FileName = "kv.json"
 
 // Config is a valid kv.json.
-type Config struct{}
+type Config struct {
+	Accounts    []Account
+	AccountRefs []AccountRef
+	Period      period.Rule
+}
+
+// Account is one account of the user.
+type Account struct {
+	ID          string `json:"id"` // chosen by the user, never shown to an AI
+	Name        string `json:"name"`
+	Institution string `json:"institution"`
+	Kind        string `json:"kind"`
+	Currency    string `json:"currency"`
+	TaxWrapper  string `json:"tax_wrapper"` // empty if none
+	OpenedAt    string `json:"opened_at"`   // YYYY-MM-DD, or empty if not known
+	ClosedAt    string `json:"closed_at"`   // YYYY-MM-DD, or empty if open
+	IsLiability bool   `json:"is_liability"`
+}
+
+// AccountRef says which account a plugin means by a name in its files.
+type AccountRef struct {
+	Plugin  string `json:"plugin"`
+	Ref     string `json:"ref"`
+	Account string `json:"account"`
+}
+
+var (
+	kinds = []string{"bank", "card", "securities", "pension", "crypto",
+		"points", "emoney", "cash", "real_estate", "loan"}
+	taxWrappers = []string{"", "nisa_growth", "nisa_tsumitate", "tokutei", "ippan", "dc"}
+	shifts      = map[string]period.Shift{
+		"none":                  period.ShiftNone,
+		"previous_business_day": period.ShiftPreviousBusinessDay,
+		"next_business_day":     period.ShiftNextBusinessDay,
+	}
+)
 
 // Load reads and checks kv.json in dataDir. Unknown keys are an error, so that
-// a typing mistake is not ignored.
-func Load(dataDir string) (*Config, error) { return nil, errors.New("not implemented") }
+// a typing mistake is not ignored. The error lists every problem that was found.
+func Load(dataDir string) (*Config, error) {
+	data, err := os.ReadFile(filepath.Join(dataDir, FileName))
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the settings: %w", err)
+	}
+	cfg, err := parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", FileName, err)
+	}
+	return cfg, nil
+}
+
+func parse(data []byte) (*Config, error) {
+	var file struct {
+		Accounts    []Account    `json:"accounts"`
+		AccountRefs []AccountRef `json:"account_refs"`
+		Period      struct {
+			StartDay int    `json:"start_day"`
+			Shift    string `json:"shift"`
+		} `json:"period"`
+	}
+	file.Period.StartDay, file.Period.Shift = 1, "none"
+
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&file); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("there is more text after the end of the settings")
+	}
+
+	var errs []error
+	problem := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+
+	ids := map[string]bool{}
+	for i, a := range file.Accounts {
+		where := fmt.Sprintf("account %d (%q)", i+1, a.ID)
+		switch {
+		case a.ID == "":
+			problem("%s: id is missing", where)
+		case ids[a.ID]:
+			problem("%s: another account has the same id", where)
+		}
+		ids[a.ID] = true
+		if a.Name == "" {
+			problem("%s: name is missing", where)
+		}
+		if !slices.Contains(kinds, a.Kind) {
+			problem("%s: unknown kind %q", where, a.Kind)
+		}
+		if _, err := money.MinorDigits(a.Currency); err != nil {
+			problem("%s: %w", where, err)
+		}
+		if !slices.Contains(taxWrappers, a.TaxWrapper) {
+			problem("%s: unknown tax_wrapper %q", where, a.TaxWrapper)
+		}
+		for key, date := range map[string]string{"opened_at": a.OpenedAt, "closed_at": a.ClosedAt} {
+			if _, err := pluginkit.ParseDate(date, "2006-01-02"); date != "" && err != nil {
+				problem("%s: %s is not a date in the form YYYY-MM-DD", where, key)
+			}
+		}
+		if a.OpenedAt != "" && a.ClosedAt != "" && a.ClosedAt < a.OpenedAt {
+			problem("%s: closed_at is before opened_at", where)
+		}
+	}
+
+	refs := map[[2]string]bool{}
+	for i, r := range file.AccountRefs {
+		where := fmt.Sprintf("account ref %d (%q)", i+1, r.Ref)
+		if r.Plugin == "" || r.Ref == "" {
+			problem("%s: plugin or ref is missing", where)
+		}
+		if !ids[r.Account] {
+			problem("%s: there is no account %q", where, r.Account)
+		}
+		if refs[[2]string{r.Plugin, r.Ref}] {
+			problem("%s: the same ref is there twice", where)
+		}
+		refs[[2]string{r.Plugin, r.Ref}] = true
+	}
+
+	shift, ok := shifts[file.Period.Shift]
+	if !ok {
+		problem("period: unknown shift %q", file.Period.Shift)
+	}
+	rule, err := period.NewRule(file.Period.StartDay, shift, period.DefaultCalendar())
+	if err != nil {
+		problem("period: %w", err)
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return &Config{file.Accounts, file.AccountRefs, rule}, nil
+}

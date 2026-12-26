@@ -3,13 +3,24 @@
 package store
 
 import (
+	"database/sql"
+	"embed"
 	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+
+	_ "modernc.org/sqlite" // the "sqlite" driver
 
 	"github.com/ojiman/kame-vault/internal/config"
+	"github.com/ojiman/kame-vault/internal/period"
 	"github.com/ojiman/kame-vault/pluginkit"
 )
 
-var errTODO = errors.New("not implemented")
+// FileName is the name of the database in the data folder.
+const FileName = "kv.sqlite"
 
 // Transaction is one stored transaction.
 type Transaction struct {
@@ -34,37 +45,162 @@ type Transaction struct {
 	Line           int
 }
 
-// MatchedRow is a row that was not added, because an equal row is stored.
-type MatchedRow struct {
-	Batch       int64
-	Line        int
-	File        string
-	Account     string
-	Date        pluginkit.Date
-	Amount      pluginkit.Money
-	Description string
-	Stored      int  // how many equal rows are stored now
-	Added       bool // the user added it anyway
-}
-
 // Store is an open database.
-type Store struct{}
+type Store struct {
+	dir  string
+	db   *sql.DB
+	rule period.Rule
+}
 
 // Open opens the database in dataDir, or creates it, and takes over changed
 // settings from cfg. It refuses settings that do not fit the stored rows.
-func Open(dataDir string, cfg *config.Config) (*Store, error) { return nil, errTODO }
+func Open(dataDir string, cfg *config.Config) (*Store, error) {
+	dir, err := filepath.Abs(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, FileName)
+	// SQLite gives its extra files the mode of the database, so set that first.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open the database: %w", err)
+	}
+	if err := errors.Join(f.Chmod(0o600), f.Close()); err != nil {
+		return nil, fmt.Errorf("cannot open the database: %w", err)
+	}
+
+	// Every transaction takes the write lock when it begins. So what an import
+	// has counted cannot change before it commits, also not by another process.
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{
+		"_txlock": {"immediate"},
+		"_pragma": {"busy_timeout(10000)", "foreign_keys(1)", "journal_mode(WAL)", "synchronous(FULL)"},
+	}.Encode()}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, fmt.Errorf("cannot open the database: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+
+	s := &Store{dir: dir, db: db, rule: cfg.Period}
+	err = s.inTx(func(tx *sql.Tx) error {
+		if err := migrate(tx); err != nil {
+			return err
+		}
+		return takeOver(tx, cfg)
+	})
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
 
 // Close closes the database.
-func (s *Store) Close() error { return errTODO }
+func (s *Store) Close() error { return s.db.Close() }
+
+// Dir returns the data folder.
+func (s *Store) Dir() string { return s.dir }
+
+// inTx runs f in one database transaction and commits it if f returns nil.
+func (s *Store) inTx(f func(tx *sql.Tx) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer tx.Rollback() // does nothing after a commit
+	if err := f(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	return nil
+}
+
+//go:embed schema/*.sql
+var schemaFiles embed.FS
+
+// migrate brings the database to the newest schema. File number n leads to
+// user_version n.
+func migrate(tx *sql.Tx) error {
+	files, err := fs.Glob(schemaFiles, "schema/*.sql") // sorted by name
+	if err != nil {
+		return err
+	}
+	var version int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	if version > len(files) {
+		return errors.New("the database was made by a newer version of kv; use that version")
+	}
+	for i, name := range files[version:] {
+		text, err := schemaFiles.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(string(text)); err != nil {
+			return fmt.Errorf("database schema %s: %w", name, err)
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", version+i+1)); err != nil {
+			return fmt.Errorf("database: %w", err)
+		}
+	}
+	return nil
+}
 
 // Transactions returns every stored transaction in the order it was stored.
-func (s *Store) Transactions() ([]Transaction, error) { return nil, errTODO }
+func (s *Store) Transactions() ([]Transaction, error) {
+	rows, err := s.db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
+		description, memo, period, is_transfer, include_in_totals, source_is_transfer,
+		source_in_totals, source_category, plugin_id, coalesce(external_id, ''),
+		import_batch_id, source_line FROM transactions ORDER BY id`)
+	return collect(rows, err, func(rows *sql.Rows) (t Transaction, err error) {
+		var date, period string
+		err = rows.Scan(&t.ID, &t.Account, &date, &t.Amount.Minor, &t.Amount.Currency, &t.AmountJPY,
+			&t.Description, &t.Memo, &period, &t.IsTransfer, &t.IncludeInTotals, &t.SourceIsTransfer,
+			&t.SourceInTotals, &t.SourceCategory, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line)
+		if err != nil {
+			return t, err
+		}
+		if t.Date, err = parseDate(date); err != nil {
+			return t, err
+		}
+		t.Period, err = pluginkit.ParsePeriod(period)
+		return t, err
+	})
+}
 
 // SetIncludeInTotals is the user's decision to count a transaction or not.
-func (s *Store) SetIncludeInTotals(id int64, include bool) error { return errTODO }
+func (s *Store) SetIncludeInTotals(id int64, include bool) error {
+	res, err := s.db.Exec("UPDATE transactions SET include_in_totals = ? WHERE id = ?", include, id)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return errors.New("there is no such transaction")
+	}
+	return nil
+}
 
-// Matched returns the rows that were not added.
-func (s *Store) Matched() ([]MatchedRow, error) { return nil, errTODO }
+func parseDate(s string) (pluginkit.Date, error) { return pluginkit.ParseDate(s, "2006-01-02") }
 
-// AddMatched stores a matched row as a separate purchase. It works once per row.
-func (s *Store) AddMatched(batch int64, line int) error { return errTODO }
+// collect reads all rows of a query. It takes the error of the query too.
+func collect[T any](rows *sql.Rows, err error, scan func(*sql.Rows) (T, error)) ([]T, error) {
+	if err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, fmt.Errorf("database: %w", err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	return out, nil
+}
