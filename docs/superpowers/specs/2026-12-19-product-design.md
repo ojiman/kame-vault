@@ -17,8 +17,8 @@ checked yet.
 
 kame-vault is a self-hosted app for household accounts and asset tracking,
 for people in Japan. You download the official CSV files from your bank, card,
-and securities company once a month, and import them. Everything stays on your
-own machine.
+and securities company every week or every month, and import them. Everything
+stays on your own machine.
 
 It starts as one person's replacement for a commercial account-aggregation
 service, and is built so that other people can use it too. **[Decided]**
@@ -46,9 +46,11 @@ user's machine and needs fewer outside services and dependencies.
   through one plugin per institution. **[Decided]**
 - G2. A monthly close that takes a few minutes of work: import, review the rows
   the rules could not categorize, check the views.
-- G3. Views by closing period: income and spending, spending by category, asset
-  history, asset breakdown (NISA and taxable accounts separately), budget vs.
-  actual, card charge check.
+- G3. A web page, opened about once a week on a computer, that answers two
+  questions first: is there any spending I did not intend, and how did my total
+  assets change? From there the user drills down. Other views by closing
+  period: income and spending, spending by category, asset history, asset
+  breakdown (NISA and taxable accounts separately). **[Decided]**
 - G4. A migration plugin for the Money Forward ME export, so users can bring
   their history.
 - G5. Anyone can add an institution by sending a pull request with a new
@@ -63,6 +65,9 @@ user's machine and needs fewer outside services and dependencies.
 - Plugins installed at runtime without rebuilding (see 5.1). **[Decided]**
 - Receipt OCR, tax returns.
 - Automating the CSV download. Users (or their own AI tools) download the files.
+- Budgets, in the first release. They may come later. **[Decided]**
+- Replacing the card company's own alerts. kv sees a charge only after the user
+  imports it, so it is a second check, not the first warning.
 
 ### Anti-goals (a failure even if it works)
 
@@ -251,8 +256,7 @@ The earlier data model stays, with these changes.
 | `account_refs` | `(plugin_id, ref) → account_id` (mirrors the config) |
 | `transactions` | see 6.3 |
 | `categories` | two levels (major, minor), `cost_type` (`fixed`, `variable`, `income`, `none`) |
-| `category_rules` | priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag |
-| `budgets` | category (NULL = total), `valid_from` period, amount in yen |
+| `category_rules` | priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag with the other account (6.6), `learned` flag (6.8) |
 | `balance_snapshots` | account, date, native amount, `amount_jpy` |
 | `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
@@ -273,7 +277,9 @@ The earlier data model stays, with these changes.
 | `description`, `memo` | |
 | `category_id`, `category_by` | |
 | `source_category` | the category text from the source, if any (ME), kept as it is |
-| `is_transfer`, `include_in_totals` | |
+| `is_transfer`, `include_in_totals` | the user can turn `include_in_totals` off and on for a row |
+| `transfer_account_id` | for a transfer, the user's own account on the other side, when a rule or the user says which. Otherwise NULL |
+| `checked_at` | when the user marked the row as checked (6.9). NULL = not yet. Only the user sets it |
 | `period` | `YYYY-MM`, cached from the period function |
 | `source_period` | migration rows only: the period label the source gave the row (for ME, from the file name), kept as it is. Used by the migration cutover and `kv verify` (6.7) |
 | `plugin_id`, `external_id`, `identity_key` | see 6.4 |
@@ -307,8 +313,7 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 
 ### 6.5 Totals and currencies
 
-- Income, spending, category totals, and budget vs. actual use `amount_jpy`
-  only, where `include_in_totals = 1` and `is_transfer = 0`.
+- Income, spending, and category totals use `amount_jpy` only, where `include_in_totals = 1` and `is_transfer = 0`.
 - Conversion. A rate is "yen per **one major unit**" (for example 150.25 yen
   per 1 USD). It is stored as an integer in millionths of a yen
   (`rate_micro = 150250000`). Each currency has a fixed number of minor digits
@@ -329,7 +334,7 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   - *not open*: `closed_at` is before the date, or `opened_at` is set and is
     after the date;
   - *known*: open, with a balance snapshot on or before the date (within the
-    same period);
+    same period), or a card with a calculated balance (below);
   - *unknown*: anything else, **including** an account with no `opened_at` on
     a date before its first snapshot (it may already have existed).
   Liabilities are known when the user marked that period as having no debt
@@ -341,6 +346,37 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   net worth empty. It never shows assets as net worth.
 - Asset history uses `asset_class_snapshots` before the migration cutover, and
   `balance_snapshots` + `holdings` after it.
+- **Unpaid card charges are a liability.** They are never taken out of total
+  assets; net worth is shown next to it. **[Decided]** How the unpaid amount is
+  calculated **[Builder]**:
+  - The user enters the unpaid total once (`kv balance set`). From that date on,
+    `unpaid = last snapshot + charges dated after it − payments dated after it`.
+    Refunds make it smaller.
+  - A payment is a transfer on a bank account whose `transfer_account_id` is
+    the card.
+  - All rows count, also those the user left out of totals.
+  - A transfer with no `transfer_account_id` could be a missed card payment, and
+    the unpaid amount would then stay too high. kv does not guess: the assets
+    page shows how many such transfers there are since the snapshot.
+  - Before the first snapshot the card is *unknown*.
+  - A charge can arrive late: dated on or before the snapshot, but imported
+    after the snapshot was entered. kv cannot know if the snapshot included it,
+    so it does not add it. The import report and the assets page show how many
+    such rows there are, and the user can enter a new snapshot.
+- **Values between updates.** An asset account keeps its latest value until a
+  newer one arrives, and every view shows the date of that value. After
+  `closed_at` it is zero. An account with no value yet is left out, and the view
+  says so. **[Builder]**
+- **Change since an earlier date.** The default comparison is 7 days earlier;
+  the user can switch to one month or one year earlier (same day number, or the
+  last day of a shorter month). It does not depend on when the user last opened
+  the page. **[Decided]**
+  - If an account got no new value between the two dates, the view says "not
+    updated" instead of a change of 0.
+  - If an account got its first value between the two dates, the view says so,
+    because the total then grows without any real gain.
+  - kv does not split a change into market moves and money moved in or out. That
+    would need every trade and deposit. **[Decided]**
 
 ### 6.7 Migration (ME) **[Builder]** unless marked
 
@@ -410,6 +446,48 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   transfers, and for asset history the total of each asset class on each date.
   Pass = every number matches exactly. The output contains only pass/fail per period and the names of the
   checks that failed, so it can be shared without showing data.
+
+### 6.8 Learning from a corrected category
+
+- When the user changes the category of a row, the row gets
+  `category_by = user`, and kv saves a learned rule: same account, same
+  normalized description (`exact`) → this category. The rule applies to rows
+  imported later. Rows already stored do not change. **[Decided]**
+- A later correction for the same account and description replaces the rule.
+  Setting a row back to "uncategorized" removes it. **[Builder]**
+- Learned rules win over other rules, because they are the user's most exact
+  statement. They never change `is_transfer`. **[Builder]**
+
+### 6.9 Spending to check
+
+A row is listed until the user marks it as checked, if it is spending (money
+out, not a transfer), is dated on or after `check.from`, and has at least one
+reason: **[Decided]** (the three reasons and the exception) + **[Builder]**
+(exact rules)
+
+| Reason | Rule |
+|---|---|
+| Large | the amount is `check.large_amount` yen or more [10,000], or the yen amount is unknown (no rate) |
+| New merchant | no row with the same normalized description has an earlier date, at any amount. Migrated rows count as earlier rows |
+| Repeated | two or more rows have the same account, date, amount, and normalized description. All of them are listed |
+
+- **Exception for monthly payments** (for example rent). A row is not "large" if
+  each of the two periods before it has a row with the same account and
+  normalized description, and its amount is within 10% of the one in the
+  previous period. So a payment that jumps is listed again. The other two
+  reasons still apply.
+- `check.from` defaults to `cutover_date`, or to the date of the first import
+  when there is no migration. Without it, the first import would list almost
+  every old row.
+- Reasons are calculated from the stored rows, so the order of imports does not
+  matter. "Checked" is stored and never removed by an import.
+- Checking a row, changing its category, and leaving it out of totals are three
+  separate things. None of them does another.
+- The same shop can be written differently in the ME export and in a card file.
+  So more rows than usual can be listed as new merchants in the first weeks
+  after the cutover. kv does not try to match similar names.
+- Merchants can send a charge months late, so the list does not depend on the
+  current period.
 
 ## 7. Closing period
 
@@ -505,9 +583,10 @@ period function reads it from there. Holidays are not computed by rule.
   no file arguments: only `kv import --inbox`, which imports every file in the
   inbox folder and reports batch IDs. How files get into the inbox (the user,
   or the user's own download tooling) is outside kv.
-- The docs tell users to also block their agent from reading `KV_DATA_DIR` and
-  the inbox folder in the agent's own permission settings, because an agent
-  with file access could read the files directly.
+- The docs tell users to also block their agent from reading `KV_DATA_DIR`, the
+  inbox folder, and the web address of `kv serve` in the agent's own permission
+  settings. An agent with file, network, or browser access could otherwise read
+  the data directly, or mark rows as checked.
 
 ## 9. Configuration **[Builder]**
 
@@ -515,37 +594,73 @@ Two places, with one clear owner each:
 
 | Where | What | Changed by |
 |---|---|---|
-| `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, migration cutover and ME period rule, AI allowlist and share exclude patterns | The user edits the file. The app **never writes it**. |
-| Database | Everything that happens during use: hand-set categories, rules, budgets, balances, FX rates, "no debt" marks, accepted AI answers, held-row decisions | `kv` commands |
+| `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, `check.large_amount` and `check.from`, migration cutover and ME period rule, AI allowlist and share exclude patterns | The user edits the file. The app **never writes it**. |
+| Database | Everything that happens during use: hand-set and learned categories, rules, "checked" marks, rows left out of totals, balances, FX rates, "no debt" marks, accepted AI answers, held-row decisions | `kv` commands, and the three web actions in section 10 |
 
 - JSON needs no new library. `kv config check` validates the file; the app
   refuses to start with an invalid config. Changes are applied on the next run.
 - Users can keep `kv.json` in their own private repository.
-- `kv export` writes the database contents the user entered (rules, budgets,
-  balances, FX rates, hand-set categories) to JSON, for the user's own backup.
+- `kv export` writes the database contents the user entered (rules, balances, FX
+  rates, hand-set categories, "checked" marks, rows left out of totals) to JSON, for the user's own backup.
 
 ## 10. Views (web)
 
-Server-side `html/template`. **Read-only in v1**: all changes are made with
-the CLI, so the web has no forms and no CSRF risk. **[Builder]**
+Server-side `html/template`. The page text is Japanese. **[Builder]** The layout
+was agreed with the owner on a clickable prototype with made-up data, using
+familiar parts of Money Forward ME. **[Decided]**
 
-Access **[Builder]**:
+### 10.1 Pages
+
+| ID | Page | Content |
+|---|---|---|
+| V0 | Home | Left: total assets, change, history line, breakdown (V4). Right: spending to check (6.9), income and spending of the current period |
+| V1 | Income and spending | By period, last 6–12 periods |
+| V2 | Income and spending | Spending by category, compared with the previous period and the same period last year. A category opens its rows in V6 |
+| V3 | Assets | Total assets, liabilities, net worth (6.6). History as a line (3 months, 6 months, 1 year, all) and as a table (date × asset class) |
+| V4 | Assets | Breakdown by asset class or by account, as a pie chart with a table next to it. NISA and taxable shown separately |
+| V6 | Transactions | One period. Columns in the order ME users know: in totals, date, description, amount, account, category, checked. Filters: to check only, category, account, text |
+
+V5 (budget vs. actual) is not in the first release.
+
+- **Drill-down.** Total → asset class or account → holding. Every level has the
+  same parts: amount, change, history line, and what it consists of. A slice of
+  the pie opens the same page as its row in the table. Holdings also show
+  profit or loss in yen and percent when the source gives the cost.
+- **The pie chart** shows assets only, never liabilities. The table next to it
+  has every number, so nothing depends on color or on hovering.
+- **The history line** does not start at zero, so that small changes are
+  visible. The page says so.
+- Made for a computer screen first. On a phone it must be readable, with no
+  separate design.
+
+### 10.2 What the web can change
+
+Only three things: mark a row as checked (and undo it), change a row's category
+(6.8), and leave a row out of totals (and undo it). **[Decided]** Everything
+else, including import and setup, stays in the CLI. Transfers cannot be changed
+here.
+
+Because the web can now write **[Builder]**:
+
+- Changes are made only by `POST`. A `GET` never changes anything.
+- Requests from other sites are refused with Go's
+  `http.CrossOriginProtection` (standard library), with no trusted origins and
+  no bypass.
+- Pages cannot be put in a frame and load nothing from other sites
+  (`Content-Security-Policy: default-src 'self'; frame-ancestors 'none';
+  form-action 'self'; base-uri 'none'`).
+- Descriptions come from files, so they are always escaped by `html/template`.
+  In scripts they are used as text, never as HTML.
+
+### 10.3 Access **[Builder]**
 
 - Default address `127.0.0.1:8080`. The app has **no login** in v1.
 - Binding to a non-loopback address needs `--allow-remote`, and the docs say:
-  anyone who can reach the port can see everything, so put it behind something
-  that authenticates (for example a VPN such as Tailscale).
-- The server checks the `Host` header against the bound address and an
-  allowlist, to block DNS rebinding.
-
-| ID | View |
-|---|---|
-| V1 | Income and spending by period, last 6–12 periods |
-| V2 | Spending by category, compared with the previous period and the same period last year |
-| V3 | Asset history: total assets, total liabilities, net worth (see 6.6). 1M / 3M / 6M / 1Y / all |
-| V4 | Asset breakdown by asset class and by account, NISA and taxable separately |
-| V5 | Budget vs. actual by category, fixed and variable |
-| V6 | Card charge check: charges of the period, new merchants and unusual amounts highlighted |
+  anyone who can reach the port can see everything and make the three changes
+  above, so put it behind something that authenticates (for example a VPN such
+  as Tailscale).
+- The server checks the `Host` header of every request against the bound
+  address and an allowlist, to block DNS rebinding.
 
 ## 11. CLI (sketch)
 
@@ -558,14 +673,13 @@ kv share prepare               # person only: preview, edit, approve (section 8)
 kv share show <run>            # approved items only, as JSON
 kv share answer <run> <file>   # item ID → category answers, stored as ai
 kv review accept               # accept AI answers, optionally as rules
-kv categorize <row> <category> [--rule]   # hand-set a category
+kv categorize <row> <category>   # hand-set a category; learns for later rows (6.8)
 kv rule add|list|rm ...
-kv budget set <category|total> <from-period> <yen>
 kv balance set <account> <date> <amount>
 kv balance no-debt <period>
 kv fx set <currency> <date> <rate>
 kv export
-kv close <YYYY-MM>            # monthly close checklist
+kv close <YYYY-MM>            # monthly close checklist, with the number of rows to check
 kv migrate confirm            # person only: the cutover ME period was fully exported
 kv verify mf_me <folder>      # compare DB with the ME export
 kv config check
@@ -591,7 +705,11 @@ kv serve [--addr 127.0.0.1:8080]
 | Migration | cutover without `kv migrate confirm` refused; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date` |
 | Duplicates | same file twice; overlapping files; identical purchases in two files (held back, then `kv held keep` after commit); same amount in different currencies is not a duplicate |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
-| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero) |
+| Net worth | known liabilities; no liability accounts (unknown); only closed accounts (unknown); account without `opened_at` before its first snapshot (unknown); no-debt mark (known, zero); card: before the first snapshot (unknown), charges, refunds and payments after it, a row left out of totals still counts, late charge not added but reported, transfer without the other account reported |
+| Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between; closed account |
+| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; transfers; same result for any import order; a checked row stays checked after another import |
+| Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written rule |
+| Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text |
 | AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
@@ -620,7 +738,8 @@ further: the owner wants new institutions to come as pull requests.
 
 - Exact Go types in `pluginkit` beyond what section 5.2 shows.
 - SQL schema details, indexes, migration file names.
-- Web page layout and chart library choice (uPlot or Chart.js).
+- Web page details, and how charts are drawn: one library (Chart.js; uPlot has no
+  pie chart), or plain SVG without a library, as in the prototype.
 - Exact JSON shape of `kv.json`.
 - Order of work, as long as the period function and the `mf_me` plugin come
   first.
