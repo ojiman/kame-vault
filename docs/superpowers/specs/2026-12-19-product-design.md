@@ -661,8 +661,10 @@ as `ai`.
 - **`kv review`** lists rows without a category that count in totals: no transfers,
   and nothing that is left out of totals. Rows with the same account and description are
   one line, with their number and the newest row. The newest line is first. It shows 20
-  lines and says how many more there are; `--all` shows all. It also names ME
-  categories that the mapping does not have. **[Builder]**
+  lines and says how many more there are; `--all` shows all. It also names the ME
+  categories of these rows that the mapping does not have. **[Builder]**
+- **A row without a description** is from no known shop: kv learns nothing from it, and
+  history says nothing about it. **[Builder]**
 
 ### 6.9 Spending to check
 
@@ -735,7 +737,8 @@ the pages are. **[Decided]**
   `kv.json`, in commands, in rules, and in AI answers. A minor category is always
   `major/minor`; a name without `/` is a major category. So `その他` is the major one,
   and `車/その他` is a minor one. A name cannot contain `/`, and a name that is not in
-  the tree is refused; kv never guesses. The one exception is the old name in
+  the tree is refused; kv never guesses. `none` cannot be a name, because
+  `kv categorize` uses it for "uncategorized". The one exception is the old name in
   `category_changes`, which must not be in the tree (9). **[Builder]**
 - There is no fixed or variable cost type yet. Only budgets would use it, and they are
   not in the first release (2). **[Builder]**
@@ -891,6 +894,8 @@ Two places, with one clear owner each:
   - The old name must be gone from the tree, and the new one must be in it. Each
     category needs its own entry, also the minor ones of a renamed major category.
   - An entry can stay in the file. It does nothing when nothing uses the old name.
+  - kv applies a changed mapping (6.7) first. So a category that only the old mapping
+    used is not in use any more, and can go without an entry.
 - Users can keep `kv.json` in their own private repository.
 - `kv export` writes the database contents the user entered (rules, balances, FX
   rates, hand-set categories, "checked" marks, rows left out of totals) to JSON, for the user's own backup.

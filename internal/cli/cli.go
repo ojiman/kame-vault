@@ -36,6 +36,10 @@ const usage = `kv keeps household accounts on your own computer.
         show rows that were not added, because an equal row is stored
   kv matched add <batch>:<line>
         add such a row as a separate purchase
+  kv review [--all]
+        show what has no category yet, one line for each shop
+  kv categorize <row> <category>
+        set the category of a row, for example 食費/外食, or none
   kv migrate confirm
         confirm that the last Money Forward ME file is complete
   kv verify mf_me <folder>
@@ -87,6 +91,10 @@ func run(args []string, env Env) error {
 		return matchedList(args[2:], env)
 	case command == "matched add" && len(args) == 3:
 		return matchedAdd(args[2], env)
+	case args[0] == "review" && (len(args) == 1 || len(args) == 2 && args[1] == "--all"):
+		return review(len(args) == 2, env)
+	case args[0] == "categorize" && len(args) == 3:
+		return categorize(args[1], args[2], env)
 	case command == "migrate confirm" && len(args) == 2:
 		return migrateConfirm(env)
 	case command == "verify mf_me" && len(args) == 3:
@@ -308,6 +316,10 @@ func matchedAdd(arg string, env Env) error {
 	fmt.Fprintf(env.Stdout, "Added %d:%d as a separate purchase.\n", batch, line)
 	return nil
 }
+
+func review(all bool, env Env) error { return errors.New("not implemented yet") }
+
+func categorize(row, category string, env Env) error { return errors.New("not implemented yet") }
 
 func migrateConfirm(env Env) error {
 	if err := needsPerson(env); err != nil {

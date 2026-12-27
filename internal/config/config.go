@@ -28,6 +28,7 @@ type Config struct {
 	AccountRefs []AccountRef
 	Period      period.Rule
 	Migration   Migration
+	Categories  Categories
 	Fingerprint string // changes with every change of the file
 
 	path string // empty if it was not read from a file
@@ -44,6 +45,15 @@ type Account struct {
 	OpenedAt    string `json:"opened_at"`   // YYYY-MM-DD, or empty if not known
 	ClosedAt    string `json:"closed_at"`   // YYYY-MM-DD, or empty if open
 	IsLiability bool   `json:"is_liability"`
+}
+
+// Categories is the category tree and what the user says about it (design §6.7,
+// §6.10, §9). A category is always written with its full name: "major/minor", or
+// "major".
+type Categories struct {
+	Tree    []string                     // full names, each major category before its minor ones
+	Sources map[string]map[string]string // plugin ID → category in the file → full name
+	Changes map[string]string            // old full name → full name in the tree
 }
 
 // Migration is about the move from Money Forward ME (design §6.7).
@@ -128,6 +138,12 @@ func parse(data []byte) (*Config, error) {
 			} `json:"me_period"`
 			Cutover string `json:"cutover"`
 		} `json:"migration"`
+		Categories []struct {
+			Name  string   `json:"name"`
+			Minor []string `json:"minor"`
+		} `json:"categories"`
+		SourceCategories map[string]map[string]string `json:"source_categories"`
+		CategoryChanges  map[string]string            `json:"category_changes"`
 	}
 	file.Period.StartDay, file.Period.Shift = 1, "none"
 

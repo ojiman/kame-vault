@@ -118,9 +118,10 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
     `--all` shows 21; with 20 it says nothing.
   - *Changed tree*: every case in design §13 except hand-written rules and AI answers.
     Learned categories are part of it: after a rename and after a merge, a later import
-    gets the new name. A category that only a learned one uses counts as in use.
+    gets the new name. A category that only the old mapping used can be removed.
   - *Nothing else changes*: amounts, dates, and flags are the same after every action
     above, and `Verify` passes.
+  - *No description*: such a row teaches nothing, and gets nothing from others.
   - *Database from M2*: a database with rows opens, and its ME rows get their categories.
   - *Without a terminal*: `kv review` and `kv categorize` refuse. Errors about
     categories have only numbers.

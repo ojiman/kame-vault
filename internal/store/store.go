@@ -38,6 +38,9 @@ type Transaction struct {
 	// The same two as the file gave them; nil when the file does not say.
 	SourceIsTransfer, SourceInTotals *bool
 
+	Category   string // full name (design §6.10); empty if uncategorized
+	CategoryBy string // "user", "source", "rule", "history", or empty (design §6.8)
+
 	SourceCategory string
 	SourcePeriod   string // the period label from the source, for ME rows only
 	PluginID       string
