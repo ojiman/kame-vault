@@ -109,8 +109,9 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *History*: every case in design §13.
   - *Order of sources*: each pair in the table of §6.8.
   - *Any order*: ME and card files in every order, one by one and together in the inbox,
-    give the same categories. The two limits of §6.8, each in both orders: two ME files
+    give the same categories. Two limits of §6.8, each in both orders: two ME files
     with another category for one row, and a correction before and after the ME file.
+    The third one was found in review, and has its test in `internal/store`.
   - *Imported again*: the same files again, and with `Again`, change no category.
   - *Review*: no transfers, no rows left out of totals, no rows with only a major
     category; one line for a shop, with the right number and the newest row; newest

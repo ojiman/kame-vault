@@ -64,7 +64,8 @@ func TestUnknownCategoryListsTheTree(t *testing.T) {
 }
 
 // The third limit of design §6.8: a row that lost its ME history keeps the choice of
-// the user, also when the history is back. Without a choice it gets the history again.
+// the user, also when the history is back. In the other order it never loses it.
+// Without a choice the order does not matter.
 func TestHistoryThatComesBack(t *testing.T) {
 	me := func(day int, category, id string) pluginkit.Transaction {
 		r := buy(1, "SHOP")
@@ -72,9 +73,9 @@ func TestHistoryThatComesBack(t *testing.T) {
 		return r
 	}
 	for _, c := range []struct {
-		choose bool
-		want   string
-	}{{true, "Party rule"}, {false, "Food history"}} {
+		choose, lost bool // the user chose Party; the ME file that ends the history is first
+		want         string
+	}{{true, true, "Party rule"}, {true, false, "Food history"}, {false, true, "Food history"}, {false, false, "Food history"}} {
 		cfg := withTree(t, "Food", "Party")
 		cfg.AccountRefs = append(cfg.AccountRefs, config.AccountRef{Plugin: migrationPlugin, Ref: "A", Account: "a"})
 		cfg.Categories.Sources = map[string]map[string]string{migrationPlugin: {"f": "Food", "p": "Party"}}
@@ -105,16 +106,22 @@ func TestHistoryThatComesBack(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		add(4, migrationPlugin, me(2, "p", "2")) // the ME rows differ now
+		other := func() { add(4, migrationPlugin, me(2, "p", "2")) } // alone with the first row, they differ
+		if c.lost {
+			other()
+		}
 		for i := range 3 {
-			add(5+i, migrationPlugin, me(3+i, "f", fmt.Sprint(3+i))) // the last three agree again
+			add(5+i, migrationPlugin, me(3+i, "f", fmt.Sprint(3+i))) // the last three agree
+		}
+		if !c.lost {
+			other()
 		}
 		txs, err := s.Transactions()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := txs[1].Category + " " + txs[1].CategoryBy; got != c.want {
-			t.Errorf("with a choice of the user %t: %q, want %q", c.choose, got, c.want)
+			t.Errorf("choice %t, history lost %t: %q, want %q", c.choose, c.lost, got, c.want)
 		}
 	}
 }
