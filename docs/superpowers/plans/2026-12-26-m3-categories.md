@@ -102,8 +102,9 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *Fills the gaps*: stored rows without a category get it, and the number is right. Rows
     with a category from each of the four sources, rows that the user set to
     uncategorized, and transfers do not change.
-  - *Transfers*: one that is imported after the correction, or that has ME history, gets
-    no category. Set by hand, it does, and stays a transfer.
+  - *Transfers*: one without a mapped category in the file gets none from a correction or
+    from ME history, also when it is imported later. One from ME with a mapped category
+    gets it as `source`. One can be set by hand, and stays a transfer.
   - *Second correction, and back to uncategorized*: replaced; forgotten.
   - *History*: every case in design §13.
   - *Order of sources*: each pair in the table of §6.8.
