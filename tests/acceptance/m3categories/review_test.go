@@ -163,6 +163,13 @@ func TestDatabaseFromM2(t *testing.T) {
 // The commands, as the user sees them.
 func TestCommands(t *testing.T) {
 	w := newWorld(t, standard())
+	// Give the rows numbers that cannot be a date, an amount, or a count: from 54322 on.
+	w.load(cardFile("card_0", "11-25 FIRST"))
+	w.set("11-25 FIRST", "学び", 0)
+	w.database(func(db *sql.DB) error {
+		_, err := db.Exec("UPDATE sqlite_sequence SET seq = 54321 WHERE name = 'transactions'")
+		return err
+	})
 	var lines []string
 	for i := range 21 {
 		lines = append(lines, fmt.Sprintf("11-26 SHOP%02d", i))
@@ -187,10 +194,10 @@ func TestCommands(t *testing.T) {
 		t.Errorf("%d lines, want 22:\n%s", shops(out), out)
 	}
 	// The line of a shop has the number of its newest row, for kv categorize.
-	id := fmt.Sprint(w.id("11-27 SHOP00"))
 	line := regexp.MustCompile(`(?m)^.*SHOP00.*$`).FindString(kv("SHOP00", "review"))
-	if !regexp.MustCompile(`\b` + id + `\b`).MatchString(line) {
-		t.Errorf("the line of SHOP00 does not have the number %s: %q", id, line)
+	id := regexp.MustCompile(`\b543\d\d\b`).FindString(line)
+	if want := fmt.Sprint(w.id("11-27 SHOP00")); id != want {
+		t.Fatalf("the line of SHOP00 has the number %q, want %s: %q", id, want, line)
 	}
 	kv(`\b1\b`, "categorize", id, "食費/外食") // one other row was filled
 	w.wantRow("11-27 SHOP00", "食費/外食 (user)")

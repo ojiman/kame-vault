@@ -132,7 +132,7 @@ func TestRemovedCategoryMessage(t *testing.T) {
 	w.set("11-28 BAR", "食費/外食", 0)
 	// Now the choices of the user are 4 rows, and kv remembers 3 shops.
 	numbers := func(out string) bool {
-		return regexp.MustCompile(`\b4\b`).MatchString(out) && regexp.MustCompile(`\b3\b`).MatchString(out)
+		return regexp.MustCompile(`\b4 rows\b`).MatchString(out) && regexp.MustCompile(`\b3 shops\b`).MatchString(out)
 	}
 	without := small()
 	without.tree[0].Minor = []string{"食料品"}

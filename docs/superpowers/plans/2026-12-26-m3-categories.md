@@ -93,8 +93,8 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *Names*: `その他` and `車/その他` are two categories, in the mapping and by hand. A
     name that is not in the tree is refused in both places, and nothing changes.
   - *Mapping*: ME rows get their category as `source`, with a minor one or only a
-    major one. A category without a mapping is listed by `Review`, and its rows stay
-    uncategorized if nothing else in §6.8 gives them a category.
+    major one. Rows without a mapping stay uncategorized if nothing else in §6.8 gives
+    them a category.
   - *Changed mapping*: applied again to stored rows, also after an entry was removed.
     Rows that the user set stay, also those set to uncategorized.
   - *Learned*: a corrected row changes later imports of the same account and
@@ -114,7 +114,7 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *Imported again*: the same files again, and with `Again`, change no category.
   - *Review*: no transfers, no rows left out of totals, no rows with only a major
     category; one line for a shop, with the right number and the newest row; newest
-    first. With 21 shops the command shows 20 lines and says that there is 1 more;
+    first. ME categories without a mapping are named if a row in the review has them. With 21 shops the command shows 20 lines and says that there is 1 more;
     `--all` shows 21; with 20 it says nothing.
   - *Changed tree*: every case in design §13 except hand-written rules and AI answers.
     Learned categories are part of it: after a rename and after a merge, a later import
