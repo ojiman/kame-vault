@@ -56,7 +56,8 @@ type Store struct {
 	rule period.Rule
 
 	migration   config.Migration
-	fingerprint string // of the kv.json that rule and migration come from
+	categories  config.Categories
+	fingerprint string // of the kv.json that the settings above come from
 }
 
 // Open opens the database in dataDir, or creates it, and takes over changed
@@ -88,7 +89,7 @@ func Open(dataDir string, cfg *config.Config) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{dir: dir, db: db, rule: cfg.Period, migration: cfg.Migration, fingerprint: cfg.Fingerprint}
+	s := &Store{dir: dir, db: db, rule: cfg.Period, migration: cfg.Migration, categories: cfg.Categories, fingerprint: cfg.Fingerprint}
 	err = s.inTx(func(tx *sql.Tx) error {
 		if err := migrate(tx); err != nil {
 			return err
@@ -183,12 +184,13 @@ func transactions(db querier, where string, args ...any) ([]Transaction, error) 
 	rows, err := db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
 		description, memo, period, is_transfer, include_in_totals, source_is_transfer,
 		source_in_totals, source_category, coalesce(source_period, ''), plugin_id, coalesce(external_id, ''),
-		import_batch_id, source_line FROM transactions `+where+` ORDER BY id`, args...)
+		import_batch_id, source_line, coalesce(category, ''), coalesce(category_by, '') FROM transactions `+where+` ORDER BY id`, args...)
 	return collect(rows, err, func(rows *sql.Rows) (t Transaction, err error) {
 		var date, period string
 		err = rows.Scan(&t.ID, &t.Account, &date, &t.Amount.Minor, &t.Amount.Currency, &t.AmountJPY,
 			&t.Description, &t.Memo, &period, &t.IsTransfer, &t.IncludeInTotals, &t.SourceIsTransfer,
-			&t.SourceInTotals, &t.SourceCategory, &t.SourcePeriod, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line)
+			&t.SourceInTotals, &t.SourceCategory, &t.SourcePeriod, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line,
+			&t.Category, &t.CategoryBy)
 		if err != nil {
 			return t, err
 		}

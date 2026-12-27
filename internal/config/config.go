@@ -47,15 +47,6 @@ type Account struct {
 	IsLiability bool   `json:"is_liability"`
 }
 
-// Categories is the category tree and what the user says about it (design §6.7,
-// §6.10, §9). A category is always written with its full name: "major/minor", or
-// "major".
-type Categories struct {
-	Tree    []string                     // full names, each major category before its minor ones
-	Sources map[string]map[string]string // plugin ID → category in the file → full name
-	Changes map[string]string            // old full name → full name in the tree
-}
-
 // Migration is about the move from Money Forward ME (design §6.7).
 type Migration struct {
 	MEPeriod *period.Rule // the period rule that the user had in ME; nil if not set
@@ -138,10 +129,7 @@ func parse(data []byte) (*Config, error) {
 			} `json:"me_period"`
 			Cutover string `json:"cutover"`
 		} `json:"migration"`
-		Categories []struct {
-			Name  string   `json:"name"`
-			Minor []string `json:"minor"`
-		} `json:"categories"`
+		Categories       []majorCategory              `json:"categories"`
 		SourceCategories map[string]map[string]string `json:"source_categories"`
 		CategoryChanges  map[string]string            `json:"category_changes"`
 	}
@@ -242,9 +230,13 @@ func parse(data []byte) (*Config, error) {
 			problem("migration.cutover: %w", err)
 		}
 	}
+	categories, err := newCategories(file.Categories, file.SourceCategories, file.CategoryChanges)
+	if err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return &Config{Accounts: file.Accounts, AccountRefs: file.AccountRefs, Period: rule,
-		Migration: migration, Fingerprint: fingerprint(data)}, nil
+		Migration: migration, Categories: categories, Fingerprint: fingerprint(data)}, nil
 }

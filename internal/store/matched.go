@@ -70,6 +70,9 @@ func (s *Store) AddMatched(batch int64, line int) error {
 		if _, err := s.insertTransaction(tx, plugin, batch, sourcePeriod, r); err != nil {
 			return err
 		}
+		if _, err := updateCategories(tx, s.categories, "import_batch_id = ? AND source_line = ?", batch, line); err != nil {
+			return err
+		}
 		if _, err := tx.Exec("UPDATE matched_rows SET added_at = ? WHERE batch_id = ? AND line = ?",
 			timeText(time.Now()), batch, line); err != nil {
 			return fmt.Errorf("database: %w", err)

@@ -86,7 +86,7 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
 
 ## Tasks
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m3categories/`. Owner
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m3categories/`. Owner
   review, then lock. The tests, one line each:
   - *Default tree*: without `categories` in `kv.json` the tree is that of §6.10; with it,
     only the user's own.
@@ -126,13 +126,13 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
     Everything that was in it stays the same, in every table.
   - *Without a terminal*: `kv review` and `kv categorize` refuse. Errors about
     categories have only numbers.
-- [ ] **Task 2: Config.** The three keys, the default tree, and all checks that need no
+- [x] **Task 2: Config.** The three keys, the default tree, and all checks that need no
   database.
-- [ ] **Task 3: Store.** Schema v3: `category`, `category_by`, and the normalized
+- [x] **Task 3: Store.** Schema v3: `category`, `category_by`, and the normalized
   description on `transactions`; `learned_categories`. One function works out the category
   of a row; import, settings, and corrections all use it, each inside its own write
   transaction.
-- [ ] **Task 4: CLI.** `kv review`, `kv categorize`. After an import, kv says how many rows
+- [x] **Task 4: CLI.** `kv review`, `kv categorize`. After an import, kv says how many rows
   have no category.
 - [ ] **Task 5: Setup guide, and the owner's trial.** `docs/setup.md`: the mapping, with
   made-up examples. Then the owner uses their own mapping on the trial data.
