@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/ojiman/kame-vault/internal/migrate"
-	"github.com/ojiman/kame-vault/internal/store"
 )
 
 // The review has one line for each shop with rows that count in totals and have no
@@ -143,25 +142,19 @@ func TestVerifyAfterwards(t *testing.T) {
 }
 
 // A database from before this milestone. Its rows get their categories when it is
-// opened for the first time. testdata/m2.sql was made with that version, from
-// made-up files.
+// opened for the first time, and nothing else in it changes. testdata/m2.sql was made
+// with that version, from made-up files.
 func TestDatabaseFromM2(t *testing.T) {
 	dump, err := os.ReadFile("testdata/m2.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := &world{t: t, dir: t.TempDir()}
-	db, err := sql.Open("sqlite", filepath.Join(w.dir, store.FileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(string(dump)); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	w.database(func(db *sql.DB) error { _, err := db.Exec(string(dump)); return err })
+	before := w.tables()
+	delete(before, "settings") // which kv.json was used last
 	w.mustOpen(standard())
+	w.wantTables(before)
 	w.want("10-05 CAFE: 食費/外食 (source)", "10-06 BOOKS: -", "11-26 CAFE: 食費/外食 (history)", "11-26 ＳＨＯＰ: -", "11-27 SHOP: -")
 	w.set("11-27 SHOP", "学び", 1) // also finds the other spelling in an old row
 	w.wantRow("11-26 ＳＨＯＰ", "学び (rule)")
@@ -193,23 +186,24 @@ func TestCommands(t *testing.T) {
 	if out := kv("SHOP00", "review", "--all"); shops(out) != 22 || strings.Contains(out, " more") {
 		t.Errorf("%d lines, want 22:\n%s", shops(out), out)
 	}
-	// The first number in a line is what kv categorize takes.
-	line := regexp.MustCompile(`(?m)^\s*(\d+)\b.*SHOP00.*$`).FindStringSubmatch(kv("SHOP00", "review"))
-	if line == nil || line[1] != fmt.Sprint(w.id("11-27 SHOP00")) {
-		t.Fatalf("no line with the number of the newest row of SHOP00: %q", line)
+	// The line of a shop has the number of its newest row, for kv categorize.
+	id := fmt.Sprint(w.id("11-27 SHOP00"))
+	line := regexp.MustCompile(`(?m)^.*SHOP00.*$`).FindString(kv("SHOP00", "review"))
+	if !regexp.MustCompile(`\b` + id + `\b`).MatchString(line) {
+		t.Errorf("the line of SHOP00 does not have the number %s: %q", id, line)
 	}
-	kv(`\b1\b`, "categorize", line[1], "食費/外食") // one other row was filled
+	kv(`\b1\b`, "categorize", id, "食費/外食") // one other row was filled
 	w.wantRow("11-27 SHOP00", "食費/外食 (user)")
 	w.wantRow("11-26 SHOP00", "食費/外食 (rule)")
 	kv("", "categorize", fmt.Sprint(w.id("11-26 CAFE")), "食費")
 	if out := kv("SHOP", "review"); shops(out) != 20 || strings.Contains(out, " more") {
 		t.Errorf("20 shops are left, so there are no more:\n%s", out)
 	}
-	kv("", "categorize", line[1], "none")
+	kv("", "categorize", id, "none")
 	w.wantRow("11-27 SHOP00", "- (user)")
 
-	for _, args := range [][]string{{"categorize", line[1], "外食"}, {"categorize", "12345", "食費"}, {"categorize", "x", "食費"},
-		{"categorize", line[1]}, {"review", "--no-such-flag"}} {
+	for _, args := range [][]string{{"categorize", id, "外食"}, {"categorize", "12345", "食費"}, {"categorize", "x", "食費"},
+		{"categorize", id}, {"review", "--no-such-flag"}} {
 		if code, out := w.kv(true, args...); code == 0 {
 			t.Errorf("kv %s worked:\n%s", strings.Join(args, " "), out)
 		}

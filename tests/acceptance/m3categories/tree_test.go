@@ -1,6 +1,7 @@
 package m3categories
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -126,17 +127,24 @@ func TestRemovedWithItsMapping(t *testing.T) {
 // only numbers.
 func TestRemovedCategoryMessage(t *testing.T) {
 	w := fourSources(t, small())
+	w.load(cardFile("card_2", "11-28 BAKERY", "11-28 BAR"))
+	w.set("11-28 BAKERY", "食費/外食", 0)
+	w.set("11-28 BAR", "食費/外食", 0)
+	// Now the choices of the user are 4 rows, and kv remembers 3 shops.
+	numbers := func(out string) bool {
+		return regexp.MustCompile(`\b4\b`).MatchString(out) && regexp.MustCompile(`\b3\b`).MatchString(out)
+	}
 	without := small()
 	without.tree[0].Minor = []string{"食料品"}
 	without.mapping["食費/カフェ"] = "食費"
 	w.close()
 	w.write(w.dir+"/kv.json", without.json(t))
 	code, out := w.kv(true, "config", "check")
-	if code == 0 || !strings.Contains(out, "食費/外食") || !strings.Contains(out, "2 rows") {
+	if code == 0 || !strings.Contains(out, "食費/外食") || !numbers(out) {
 		t.Errorf("at a terminal: exit code %d\n%s", code, out)
 	}
 	code, out = w.kv(false, "import", "--inbox")
-	if code == 0 || strings.Contains(out, "食費") || strings.Contains(out, "外食") || !strings.Contains(out, "2 rows") {
+	if code == 0 || strings.Contains(out, "食費") || strings.Contains(out, "外食") || !numbers(out) {
 		t.Errorf("without a terminal: exit code %d\n%s", code, out)
 	}
 }

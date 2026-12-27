@@ -93,8 +93,8 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *Names*: `その他` and `車/その他` are two categories, in the mapping and by hand. A
     name that is not in the tree is refused in both places, and nothing changes.
   - *Mapping*: ME rows get their category as `source`, with a minor one or only a
-    major one. A category without a mapping is listed by `Review` and stays
-    uncategorized.
+    major one. A category without a mapping is listed by `Review`, and its rows stay
+    uncategorized if nothing else in §6.8 gives them a category.
   - *Changed mapping*: applied again to stored rows, also after an entry was removed.
     Rows that the user set stay, also those set to uncategorized.
   - *Learned*: a corrected row changes later imports of the same account and
@@ -122,7 +122,8 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *Nothing else changes*: amounts, dates, and flags are the same after every action
     above, and `Verify` passes.
   - *No description*: such a row teaches nothing, and gets nothing from others.
-  - *Database from M2*: a database with rows opens, and its ME rows get their categories.
+  - *Database from M2*: a database with rows opens, and its rows get their categories.
+    Everything that was in it stays the same, in every table.
   - *Without a terminal*: `kv review` and `kv categorize` refuse. Errors about
     categories have only numbers.
 - [ ] **Task 2: Config.** The three keys, the default tree, and all checks that need no

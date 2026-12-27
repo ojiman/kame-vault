@@ -1,6 +1,7 @@
 package m3categories
 
 import (
+	"database/sql"
 	"fmt"
 	"testing"
 )
@@ -177,7 +178,19 @@ func TestHistoryIsWhatMESaid(t *testing.T) {
 	w.want("09-01 CAFE: 食費/外食 (source)", "10-05 CAFE: - (user)", "11-26 CAFE: 食費/外食 (history)",
 		"11-27 CAFE: 交際 (rule)", "11-28 CAFE: 食費/外食 (history)")
 
-	// It is only for rows that are not from ME.
+	// The transfer mark counts as ME gave it, also if it is another one now. No command
+	// can change it yet.
+	w = newWorld(t, standard())
+	w.load(october(me{day: "10-05", text: "CAFE", category: "食費/カフェ"}, me{day: "10-06", text: "PARTY", category: "交際費/交際費", transfer: true}))
+	w.database(func(db *sql.DB) error {
+		_, err := db.Exec("UPDATE transactions SET is_transfer = 1 - is_transfer")
+		return err
+	})
+	w.load(cardFile("card_1", "11-26 CAFE", "11-26 PARTY"))
+	w.wantRow("11-26 CAFE", "食費/外食 (history)")
+	w.wantRow("11-26 PARTY", "-")
+
+	// History is only for rows that are not from ME.
 	w = newWorld(t, standard())
 	w.load(october(me{day: "10-01", text: "CAFE", category: "趣味/本"}, me{day: "10-02", text: "CAFE", category: "食費/カフェ"},
 		me{day: "10-03", text: "CAFE", category: "食費/カフェ"}, me{day: "10-04", text: "CAFE", category: "食費/カフェ"}))

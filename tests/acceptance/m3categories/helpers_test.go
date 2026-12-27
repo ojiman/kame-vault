@@ -11,6 +11,7 @@ package m3categories
 import (
 	"bytes"
 	"cmp"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -235,14 +236,18 @@ func (w *world) mustReopen(o settings) {
 	w.wantFacts(facts)
 }
 
-// mustNotReopen checks that kv refuses a kv.json and changes nothing. After that the
-// store is open again with the settings that worked before.
+// mustNotReopen checks that kv refuses a kv.json and leaves the database as it was.
+// After that the store is open again with the settings that worked before.
 func (w *world) mustNotReopen(refused, before settings) {
 	w.t.Helper()
 	rows := w.rows()
+	w.close()
+	tables := w.tables()
 	if err := w.reopen(refused); err == nil {
 		w.t.Error("kv took a kv.json that it has to refuse")
 	}
+	w.close()
+	w.wantTables(tables)
 	w.mustOpen(before)
 	w.want(rows...)
 }
@@ -252,6 +257,86 @@ func (w *world) mustOpen(o settings) {
 	if err := w.reopen(o); err != nil {
 		w.t.Fatalf("open: %v", err)
 	}
+}
+
+// database opens the database without kv. It is for what no command can do yet, and
+// for looking at what kv has stored.
+func (w *world) database(f func(db *sql.DB) error) {
+	w.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(w.dir, store.FileName))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if err := errors.Join(f(db), db.Close()); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// table is the contents of one table: the columns, and all rows as sorted text.
+type table struct {
+	columns string
+	rows    []string
+}
+
+// tables reads all tables of the database, by name.
+func (w *world) tables() map[string]table {
+	w.t.Helper()
+	out := map[string]table{}
+	w.database(func(db *sql.DB) error {
+		names, err := texts(db, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+		for _, name := range names {
+			columns, err := texts(db, "SELECT name FROM pragma_table_info('"+name+"')")
+			if err != nil {
+				return err
+			}
+			t := table{columns: strings.Join(columns, ", ")}
+			if t.rows, err = texts(db, "SELECT json_array("+t.columns+") FROM "+name+" ORDER BY 1"); err != nil {
+				return err
+			}
+			out[name] = t
+		}
+		return err
+	})
+	if len(out["transactions"].rows) == 0 {
+		w.t.Fatal("this test needs a database with transactions")
+	}
+	return out
+}
+
+// wantTables checks that everything from before is still there with the same values.
+// There may be new tables and new columns.
+func (w *world) wantTables(before map[string]table) {
+	w.t.Helper()
+	w.database(func(db *sql.DB) error {
+		for name, t := range before {
+			rows, err := texts(db, "SELECT json_array("+t.columns+") FROM "+name+" ORDER BY 1")
+			if err != nil {
+				return err
+			}
+			if !slices.Equal(rows, t.rows) {
+				w.t.Errorf("the table %s changed:\n  %s\nbefore:\n  %s", name, strings.Join(rows, "\n  "), strings.Join(t.rows, "\n  "))
+			}
+		}
+		return nil
+	})
+}
+
+// texts returns the only column of a query.
+func texts(db *sql.DB, query string) ([]string, error) {
+	rows, err := db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }
 
 // write makes a file with the time of an export after the end of November in ME.

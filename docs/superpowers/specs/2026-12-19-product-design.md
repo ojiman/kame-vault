@@ -490,8 +490,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   The plugin passes the ME category (`major/minor`) in `Hints`; it is stored in
   `source_category`. The config maps each source category to an app category, by its
   full name (6.10).
-  Mapped rows get `category_by = source`; unmapped ones stay uncategorized and
-  are listed. The mapping can be changed later and re-applied, because
+  Mapped rows get `category_by = source`. Unmapped ones stay uncategorized if no
+  other source in 6.8 gives them a category, and `kv review` lists them. The mapping can be changed later and re-applied, because
   `source_category` is kept.
 - **Default category tree.** The app ships a small default tree (6.10).
   **[Decided]**
