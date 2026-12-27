@@ -248,7 +248,7 @@ The earlier data model stays, with these changes.
 3. Money is integer. Native amount in minor units with its currency, and a
    JPY amount for all totals.
 4. Facts and judgments are separate. Category and transfer are judgments, with
-   who made them: `rule`, `user`, `ai`, `source`.
+   who made them: `user`, `source`, `rule`, `history`, `ai` (6.8).
 5. The closing period is calculated, never typed.
 
 ### 6.2 Tables (summary)
@@ -258,8 +258,8 @@ The earlier data model stays, with these changes.
 | `accounts` | name, institution, `opened_at`, `closed_at`, kind (`bank`, `card`, `securities`, `pension`, `crypto`, `points`, `emoney`, `cash`, `real_estate`, `loan`), currency, `tax_wrapper` (`nisa_growth`, `nisa_tsumitate`, `tokutei`, `ippan`, `dc`, NULL), `is_liability` |
 | `account_refs` | `(plugin_id, ref) → account_id` (mirrors the config) |
 | `transactions` | see 6.3 |
-| `categories` | two levels (major, minor), see 6.10 |
-| `category_rules` | priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag, `learned` flag (6.8) |
+| `learned_categories` | account, normalized description → category (6.8) |
+| `category_rules` | rules that the user writes: priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag |
 | `balance_snapshots` | account, date, native amount, `amount_jpy` |
 | `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
@@ -280,7 +280,7 @@ The earlier data model stays, with these changes.
 | `currency` | `JPY`, `USD`, ... |
 | `amount_jpy` | integer yen. Equal to `amount` for JPY. For other currencies, see 6.5. NULL when no rate exists |
 | `description`, `memo` | |
-| `category_id`, `category_by` | |
+| `category`, `category_by` | the full name of the category (6.10), and where it comes from (6.8). No category = uncategorized; `category_by` is then NULL, or `user` if the user set it back. The tree itself is only in `kv.json` |
 | `source_category` | the category text from the source, if any (ME), kept as it is |
 | `is_transfer`, `include_in_totals` | the current values, used by all totals. A rule or the user can change `is_transfer`; the user can change `include_in_totals` |
 | `source_is_transfer`, `source_in_totals` | the same two values as the source file gave them (ME). Never changed after the import. NULL when the source does not say |
@@ -333,7 +333,8 @@ are already stored. **[Decided]**
   reported as "different from what is stored", with its line number. If one file
   has the same ID twice with different contents, the file is refused.
 - **An import never changes a stored row** or a stored asset total (one value per
-  date and asset class).
+  date and asset class). The only exception is a category that kv worked out itself
+  (6.8).
 
 **Rows that were not added are never dropped silently.** The report counts them.
 Rows without an `ExternalID` are also stored in `matched_rows`; `kv matched list`
@@ -601,20 +602,56 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   showing data. Errors are written to the other output (stderr) and can have names.
   Both the transactions and the asset history are read at one point in time.
 
-### 6.8 Learning from a corrected category
+### 6.8 Where a category comes from
 
-- When the user changes the category of a row, the row gets
-  `category_by = user`, and kv saves a learned rule: same account, same
-  normalized description (`exact`) → this category. The rule applies to rows
-  imported later. Rows already stored do not change. **[Decided]**
-- A later correction for the same account and description replaces the rule.
-  Setting a row back to "uncategorized" removes it. **[Builder]**
-- **Category and transfer are two separate decisions.** For each row, kv first
-  looks for the best rule with a transfer flag, which sets `is_transfer`. Then it
-  looks for the best rule with a category. A
-  learned rule takes part only in the second step, where it wins over other
-  rules. So it can never stop a card payment from being seen as one.
+kv takes the first of these that gives a category. If none does, the row stays
+uncategorized, and `kv review` lists it.
+
+| | `category_by` | Source |
+|---|---|---|
+| 1 | `user` | the user set it on this row. Nothing else ever changes it |
+| 2 | `source` | the category in the file, by the mapping in `kv.json` (6.7) |
+| 3 | `rule` | what the user chose before for the same account and the same normalized description (a **learned category**) |
+| 4 | `history` | what ME said for the same account and the same normalized description |
+
+Later, hand-written rules come between 3 and 4, and accepted AI answers (8) after 4
+as `ai`.
+
+- **Learning from a correction.** When the user sets the category of a row, the row
+  gets `category_by = user`, and kv remembers it for the same account and
+  description. Rows imported later get it. **[Decided]**
+- **It also fills the gaps.** Stored rows with the same account and description that
+  have **no** category get it too, as `rule`. Transfers do not. A row that already has
+  a category is never changed by this. **[Decided]**
+- A later correction for the same account and description replaces what kv remembers.
+  Setting a row back to "uncategorized" makes kv forget it; the row then stays
+  uncategorized until the user sets it again. **[Builder]**
+- **History.** For a row that is not from ME, kv looks at the last three ME rows (all
+  of them, if there are fewer) with the same account and description, without
+  transfers. If the mapping gives the same category for all of them, the row gets it.
+  If they differ, or one has no mapped category, it stays uncategorized: a shop that
+  sells everything gets no guess. **[Decided]** (the idea) + **[Builder]** (the exact
+  rule)
+  - "Last" is by date, then by the row's ID in ME. What the user changed by hand on an
+    ME row does not count here, because kv remembers that already (3).
+  - The same shop can be written differently in ME and in a card file. Then history
+    gives nothing.
+- **The order of imports does not matter.** After every import of an ME file, and when
+  the mapping in `kv.json` changed, kv works out `source` and `history` again for all
+  rows that have no category or one of these two. A row that loses its category this
+  way gets the learned one, if there is one. A row keeps `history` as long as history
+  still gives a category, also when kv has learned another one since. This changes only
+  what kv worked out, never the facts from the file. **[Builder]**
+- **Category and transfer are two separate decisions.** Setting a category never
+  changes `is_transfer`, and hand-written rules are looked up twice: once for the
+  transfer mark, once for the category. So a learned category can never stop a card
+  payment from being seen as one.
   **[Builder]**
+- **`kv review`** lists rows without a category that count in totals: no transfers,
+  and nothing that is left out of totals. Rows with the same account and description are
+  one line, with their number and the newest row. The newest line is first. It shows 20
+  lines and says how many more there are; `--all` shows all. It also names ME
+  categories that the mapping does not have. **[Builder]**
 
 ### 6.9 Spending to check
 
@@ -674,9 +711,10 @@ the pages are. **[Decided]**
 | 税・保険 | 税・社会保険 / 民間の保険 | not those of the car |
 | その他 | 特別な支出 / 使い道不明の現金 | rare large costs; cash with unknown use |
 
-- It is only a start: the user changes the tree in `kv.json`. **[Decided]**
+- It is only a start: the user changes the tree in `kv.json`. **[Decided]** A tree in
+  `kv.json` replaces all of the default one. **[Builder]**
 - "Uncategorized" is not a category. Such a row has no category, and `kv review`
-  lists it. **[Decided]**
+  lists it (6.8). **[Decided]**
 - A transfer between own accounts, or a card payment, is not a category either: it is
   the `is_transfer` flag (6.8). **[Decided]**
 - A row can have a major category without a minor one, for example when an ME category
@@ -747,6 +785,8 @@ period function reads it from there. Holidays are not computed by rule.
 - What may be shown to an AI is fixed in code as a field allowlist.
   The default and only v1 allowlist is **`description`**. No amounts, dates,
   accounts, or memos.
+- **The AI also sees the names of the categories**, because it has to choose from
+  them. They can be the user's own names. **[Decided]**
 - Sharing is a three-step flow. **The user sees and approves the exact text
   before an agent can read it.** **[Decided]** (consent per run) + **[Builder]**
   (the flow)
@@ -764,8 +804,9 @@ period function reads it from there. Holidays are not computed by rule.
      run** with an ID. Each approved item gets a short ID that is valid only in
      that run, and kv keeps the mapping from item ID to the original
      description locally.
-  2. `kv share show <run>` prints only the approved items as JSON
-     (`[{"id": "a1", "text": "店舗 ####"}, ...]`). This is the only command
+  2. `kv share show <run>` prints only the names of the categories and the approved
+     items, as JSON
+     (`{"categories": ["食費/外食", ...], "items": [{"id": "a1", "text": "店舗 ####"}, ...]}`). This is the only command
      that prints description text in agent mode. Runs older than 24 hours, or
      already answered, are refused.
   3. `kv share answer <run> <file>` takes answers as `item ID → category`, with the
@@ -920,9 +961,9 @@ Because the web can now write **[Builder]**:
 kv import [--plugin <id>] [--again] <file>... [--dry-run]   # person only
 kv import --inbox [--dry-run]                     # all files in the inbox folder
 kv matched list [<batch>] | add <batch>:<line>   # rows not added (6.4)
-kv review                     # uncategorized rows
+kv review [--all]             # uncategorized rows (6.8)
 kv share prepare               # person only: preview, edit, approve (section 8)
-kv share show <run>            # approved items only, as JSON
+kv share show <run>            # names of categories and approved items only, as JSON
 kv share answer <run> <file>   # item ID → category answers, stored as ai
 kv review accept               # person only: accept AI answers, optionally as rules
 kv categorize <row> <category>   # hand-set a category by its full name (6.10); learns for later rows (6.8)
@@ -964,11 +1005,11 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or one without a value (net worth empty, account named), also when its `opened_at` is not set and another liability has a value; closed account (zero); no-debt mark: means zero with and without liability accounts, loses to an entered value, does not count for an account with a row on or before the date, still counts when the first row is dated later; charges since the last unpaid total are shown and do not change net worth |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; same result for any import order; a checked row stays checked after another import |
-| Learned category | used for later rows only; replaced by a later correction; removed by "uncategorized"; other account not affected; wins over a hand-written category rule; a row that matches a learned rule and a transfer rule gets both |
+| Where a category comes from | each source alone, and all pairs in the order of 6.8; a learned category: used for later rows, fills stored rows without a category, changes no row that has one, not used for transfers or another account, replaced by a later correction, forgotten with "uncategorized"; history: one, two, and three equal ME rows, an older fourth one that differs (no effect), one of the last three differs or has no mapped category (nothing), only transfers (nothing); same result for ME and card files in any order; a changed mapping is applied again and changes nothing that the user set; `is_transfer` never changes; a row that matches a learned category and a transfer rule gets both; `kv verify` still passes |
 | Categories | a row with only a major category: in the total of the major one, in the line 中項目なし, found by the filter, not in `kv review`, not shared; the lines add up to the total; a learned rule with only a major category is used for later rows; `その他` and `車/その他` are two categories in the mapping, by hand, in a rule, and in an AI answer; a name that is not in the tree refused, and one such AI answer stores nothing of the file, prints only a number, and a corrected file for the same run is taken |
 | Changed category tree | a category in use removed (refused, nothing changed, numbers right); one not in use removed (fine); renamed and merged with `category_changes`: rows, learned and hand-written rules, and AI answers move, and `category_by` stays; the same file again changes nothing; old name still in the tree, or new name not in it, refused |
 | Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
-| AI sharing | `share show` prints only items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: `kv agent` refuses every command that is not on the list; person commands, including `kv web-key show`, refuse to run without a terminal; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
+| AI sharing | `share show` prints only the names of the categories and the items the user approved; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: `kv agent` refuses every command that is not on the list; person commands, including `kv web-key show`, refuse to run without a terminal; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
 ## 14. Approaches considered
