@@ -35,7 +35,8 @@ into the same PR.
 5. **The database stores the full name of a category**, and the tree is only in `kv.json`
    (§6.2). There is one place less that has to agree with the others.
 6. **An AI will see the names of the categories** (§8). It cannot choose without them.
-   Decided by the owner. Nothing is shared before M6.
+   Decided by the owner. The user approves the names together with the descriptions, for
+   each run. Nothing is shared before M6.
 
 ## Not in M3
 
@@ -99,17 +100,24 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *Learned*: a corrected row changes later imports of the same account and
     description, also when it is written in full-width letters. Not another account.
   - *Fills the gaps*: stored rows without a category get it, and the number is right. Rows
-    with a category from each of the four sources, and transfers, do not change.
+    with a category from each of the four sources, rows that the user set to
+    uncategorized, and transfers do not change.
+  - *Transfers*: one that is imported after the correction, or that has ME history, gets
+    no category. Set by hand, it does, and stays a transfer.
   - *Second correction, and back to uncategorized*: replaced; forgotten.
   - *History*: every case in design §13.
   - *Order of sources*: each pair in the table of §6.8.
   - *Any order*: ME and card files in every order, one by one and together in the inbox,
-    give the same categories.
+    give the same categories. The two limits of §6.8, each in both orders: two ME files
+    with another category for one row, and a correction before and after the ME file.
   - *Imported again*: the same files again, and with `Again`, change no category.
   - *Review*: no transfers, no rows left out of totals, no rows with only a major
     category; one line for a shop, with the right number and the newest row; newest
-    first.
-  - *Changed tree*: every case in design §13 that has no rule or AI answer in it.
+    first. With 21 shops the command shows 20 lines and says that there is 1 more;
+    `--all` shows 21; with 20 it says nothing.
+  - *Changed tree*: every case in design §13 except hand-written rules and AI answers.
+    Learned categories are part of it: after a rename and after a merge, a later import
+    gets the new name. A category that only a learned one uses counts as in use.
   - *Nothing else changes*: amounts, dates, and flags are the same after every action
     above, and `Verify` passes.
   - *Database from M2*: a database with rows opens, and its ME rows get their categories.
