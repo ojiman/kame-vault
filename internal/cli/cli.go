@@ -200,7 +200,7 @@ func printUncategorized(w io.Writer, s *store.Store) error {
 		rows += g.Rows
 	}
 	if rows > 0 {
-		fmt.Fprintf(w, "%d rows have no category; kv review shows them\n", rows)
+		fmt.Fprintf(w, "%d rows in the totals have no category; kv review shows them\n", rows)
 	}
 	return nil
 }
@@ -395,7 +395,10 @@ func categorize(row, category string, env Env) error {
 	if err != nil {
 		return errUsage{errors.New("the row is the first number in a line of kv review")}
 	}
-	if category == "none" {
+	switch category {
+	case "": // for example an empty variable in a shell
+		return errUsage{errors.New("the category is empty; to set a row to uncategorized, write none")}
+	case "none":
 		category = ""
 	}
 	s, err := open(env)

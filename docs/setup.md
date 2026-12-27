@@ -164,7 +164,23 @@ in `kv.json`:
 
 You can change `source_categories` at any time: kv applies it again, and keeps what you
 set by hand. If you remove or rename a category that your own choices use, kv stops until
-you say where it goes, for example `"category_changes": {"食費/外食": "食費/外で食べる"}`.
+you say where it goes. To rename one, change three things in the same edit: the name in
+`categories`, the same name on the right side of `source_categories`, and
+`category_changes`, with the old name on the left:
+
+```json
+"categories": [
+  {"name": "食費", "minor": ["食料品", "外で食べる"]},
+  {"name": "ペット"}
+],
+"source_categories": {
+  "mf_me": {
+    "食費/食料品": "食費/食料品",
+    "食費/カフェ": "食費/外で食べる"
+  }
+},
+"category_changes": {"食費/外食": "食費/外で食べる"}
+```
 
 What you set by hand is only in the database. Until kv has an export, **copy the whole data
 folder** from time to time, while no `kv` is running.

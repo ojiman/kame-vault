@@ -649,12 +649,16 @@ as `ai`.
   rows that have no category or one of these two. A row that loses its category this
   way gets the learned one, if there is one. A row keeps `history` as long as history
   still gives a category, also when kv has learned another one since. This changes only
-  what kv worked out, never the facts from the file. **[Builder]** Two limits:
+  what kv worked out, never the facts from the file. **[Builder]** Three limits:
   - Two ME files that give the same row another category: the one imported first stays,
     as in 6.4, and history follows it.
   - A correction by the user is not an import. It fills the rows that have no category
     at that moment, so it matters if ME history came before or after it: a row that
     already had `history` keeps it, and a row filled as `rule` keeps that.
+  - A row that loses `source` or `history` and gets the learned category keeps it, also
+    if a later ME file or mapping would give the old one back. So after a correction, the
+    order of ME files can decide between what the user chose for the shop and what ME
+    said. The move imports all ME files first, so this is rare.
 - **Category and transfer are two separate decisions.** Setting a category never
   changes `is_transfer`, and hand-written rules are looked up twice: once for the
   transfer mark, once for the category. So a learned category can never stop a card
