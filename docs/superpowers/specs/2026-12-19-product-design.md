@@ -162,8 +162,8 @@ type Info struct {
 
 type Result struct {
     Transactions []Transaction
-    Balances     []Balance      // balance of one account on one date
-    Holdings     []Holding      // securities position on one date
+    Balances     []Balance      // balance of one account at the end of one date (6.6)
+    Holdings     []HoldingList  // everything one account holds on one date; can be empty (6.6)
     Assets       []AssetClassTotal // migration only: totals by asset class
     Coverage     *DateRange     // dates the file covers, if the file says so
     Warnings     []Warning      // rows skipped on purpose, with line numbers
@@ -181,7 +181,7 @@ type Transaction struct {
 ```
 
 `Money`, `civil.Date`, and the other types are defined in `pluginkit`; the
-exact fields of `Balance`, `Holding`, and `Hints` are **[Builder]**.
+exact fields of `Balance`, `HoldingList`, and `Hints` are **[Builder]**.
 
 `pluginkit` also gives helpers, so plugins stay small: Shift_JIS (CP932)
 decoding that fails on bad bytes, a CSV reader that keeps line numbers, date
@@ -263,8 +263,9 @@ The earlier data model stays, with these changes.
 | `transactions` | see 6.3 |
 | `learned_categories` | account, normalized description → category (6.8) |
 | `category_rules` | rules that the user writes: priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag |
-| `balance_snapshots` | account, date, native amount, `amount_jpy` |
-| `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
+| `balance_snapshots` | account, date, native amount, `amount_jpy`, number of the account's rows on that date in the file (6.6) |
+| `holding_lists` | account, date. One complete list, also when it is empty (6.6) |
+| `securities`, `holdings` | holdings: list, security, `tax_wrapper`, quantity (fixed scale integer), cost and value in yen. Cash in the account is a line too |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Where rates come from is decided with the first plugin that needs one; the aim is that nobody types them. |
 | `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts. The archive path follows from the hash and the name |
@@ -453,8 +454,33 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   them all. The page shows total assets and calls them that. **[Decided]**
   - Next to the total, as information only, the page shows the card charges of the
     current period. They are never taken out of total assets.
-- Asset history uses `asset_class_snapshots` before the migration cutover, and
-  `balance_snapshots` + `holdings` after it.
+- **One value for each account and date.** **[Builder]**
+  - A bank plugin gives the balance after the last transaction of each day. It knows
+    the order of the rows in its file. If the file does not show the order, it gives
+    no balance for that day and a warning.
+  - A file downloaded during a day has only a part of it. So if two files have another
+    balance for the same account and date, the one with more rows of the account on that
+    date counts, in whatever order they are imported. If the number is the same, the
+    stored one stays and kv reports it, as in 6.4.
+- **Holdings are always a complete list.** The value of the account is the sum of its
+  latest list. A security that is not in that list is sold and counts no more, and an
+  empty list means zero. kv never takes the latest value of each security on its own.
+  **[Builder]**
+  - A plugin gives a list only if the file has everything in the account. If the file has
+    only a part, or if this cannot be known, the file is refused.
+  - NISA and taxable holdings of one securities account are in one list; each line has
+    its own `tax_wrapper`. So nothing is left over when one of them becomes empty.
+  - If two files have another list for the same account and date, the stored one stays
+    and kv reports it, as in 6.4.
+- **Nothing is counted twice.** An account has balances or holding lists, never both.
+  Cash in a securities account is a line in its list. A file that would give an account
+  the other kind is refused. **[Builder]**
+- **Where the asset history comes from.** **[Builder]**
+  - Dates before `cutover_date`: only `asset_class_snapshots` (ME).
+  - `cutover_date` and later: only balances and holding lists. A value from before the
+    cutover is kept and can be the latest one of its account.
+  - ME asset history without a cutover: only ME, and the page says so.
+  - No ME asset history: balances and holding lists for all dates.
 - **Change since an earlier date.** The default comparison is 7 days earlier;
   the user can switch to one month or one year earlier (same day number, or the
   last day of a shorter month). It does not depend on when the user last opened
@@ -1018,6 +1044,7 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; cutover before stored ME rows refused, also when only the ME period rule changed; an account that becomes an ME account when it already has rows from a new source; two errors in one period that cancel out in the sum make verify fail; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date`, repeated until every missing day is covered; not ended by a file that ends before `cutover_date` |
 | Duplicates | same file twice (told, nothing added), also with `--again`; two header-only files for different periods are two files; after `--again`, a matched row is not listed or added twice; a plugin fixed in between, then `--again` adds only the missing rows; overlapping files, in every order and repeated, give the same rows; two equal purchases in one file, and in two files (one stored, the other added with `kv matched add`, once only); a row left out of totals does not come back; a known `ExternalID` with the same and with changed contents, and equal rows without an ID but with other source flags (reported, first one stays, in both orders of the files); same amount in different currencies is not a duplicate; one unreadable row or unknown account stores nothing, and the same file goes in after the fix |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
+| One value for each account and date | two balances on one day, with the file sorted either way (the last one counts); a file from the middle of a day and a later one, in both orders (same result); same number of rows and another balance (stored one stays, reported); a security that is sold is gone from the total; everything sold (empty list, zero); a list with only the taxable holdings after the NISA ones are sold; a file with only a part of the holdings refused; an account with balances gets a holding list, and the other way round (refused); the day before the cutover, the cutover day, ME without a cutover, and no ME at all |
 | Total assets | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value imported later for a past date changes that date and later ones, not earlier ones; an account without a value (not in the total, counted next to it, its name behind the link); a card, a loan, a closed account, and one opened after the date are not in that number; closed account (zero); card charges are shown and do not change the total |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with a value for only one account (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; same result for any import order; a checked row stays checked after another import |

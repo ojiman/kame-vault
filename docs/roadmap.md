@@ -21,6 +21,13 @@ not intend. A plugin can only be written when its file format is known, so the o
 cards and banks come one by one and do not hold up the next milestone. The plans of M1
 to M3 were written before this order and use older numbers.
 
+M4 needs no exchange rates: it takes the amount in yen that the card company charges. A
+card whose file has only the foreign amount waits until M6.
+
+The real move in M4 fixes the cutover for all accounts, also for the banks that come in
+M6. Their files can be imported later and count from the cutover date. What can no longer
+be downloaded then stays missing (see the [setup guide](setup.md)).
+
 Something is built when there is a use for it: balances with the first plugin that reads
 them, exchange rates with the first plugin that reads foreign money, and the help from
 an AI when it is known how many rows stay uncategorized.

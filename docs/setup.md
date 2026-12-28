@@ -195,6 +195,12 @@ folder** from time to time, while no `kv` is running.
 
 ## 5. Do it for real
 
+The cutover is for all accounts and is fixed after the first import that uses it. So look
+at each account that you want to follow first, also if kv has no plugin for it yet: from
+which date on can you download its files later? A bank often gives you years of
+transactions with balances. A list of holdings has only the values of that day: the days
+on which you do not download it are missing from the asset history for good.
+
 Do the same with your real data folder, for example `~/kame-vault-data/main`, and an
 empty database. Copy `kv.json` from the trial. What you set with `kv categorize` stays in the
 trial, so set only a few there. **If the trial had no `cutover`, add it
