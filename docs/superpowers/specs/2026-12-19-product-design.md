@@ -490,8 +490,9 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   The plugin passes the ME category (`major/minor`) in `Hints`; it is stored in
   `source_category`. The config maps each source category to an app category, by its
   full name (6.10).
-  Mapped rows get `category_by = source`; unmapped ones stay uncategorized and
-  are listed. The mapping can be changed later and re-applied, because
+  Mapped rows get `category_by = source`. Unmapped ones stay uncategorized if no
+  other source in 6.8 gives them a category. What `kv review` shows of them is in 6.8.
+  The mapping can be changed later and re-applied, because
   `source_category` is kept.
 - **Default category tree.** The app ships a small default tree (6.10).
   **[Decided]**
@@ -648,12 +649,16 @@ as `ai`.
   rows that have no category or one of these two. A row that loses its category this
   way gets the learned one, if there is one. A row keeps `history` as long as history
   still gives a category, also when kv has learned another one since. This changes only
-  what kv worked out, never the facts from the file. **[Builder]** Two limits:
+  what kv worked out, never the facts from the file. **[Builder]** Three limits:
   - Two ME files that give the same row another category: the one imported first stays,
     as in 6.4, and history follows it.
   - A correction by the user is not an import. It fills the rows that have no category
     at that moment, so it matters if ME history came before or after it: a row that
     already had `history` keeps it, and a row filled as `rule` keeps that.
+  - A row that loses `source` or `history` and gets the learned category keeps it, also
+    if a later ME file or mapping would give the old one back. So after a correction, the
+    order of ME files can decide between what the user chose for the shop and what ME
+    said. The move imports all ME files first, so this is rare.
 - **Category and transfer are two separate decisions.** Setting a category never
   changes `is_transfer`, and hand-written rules are looked up twice: once for the
   transfer mark, once for the category. So a learned category can never stop a card
@@ -661,8 +666,10 @@ as `ai`.
 - **`kv review`** lists rows without a category that count in totals: no transfers,
   and nothing that is left out of totals. Rows with the same account and description are
   one line, with their number and the newest row. The newest line is first. It shows 20
-  lines and says how many more there are; `--all` shows all. It also names ME
-  categories that the mapping does not have. **[Builder]**
+  lines and says how many more there are; `--all` shows all. It also names the ME
+  categories of these rows that the mapping does not have. **[Builder]**
+- **A row without a description** is from no known shop: kv learns nothing from it, and
+  history says nothing about it. **[Builder]**
 
 ### 6.9 Spending to check
 
@@ -735,7 +742,8 @@ the pages are. **[Decided]**
   `kv.json`, in commands, in rules, and in AI answers. A minor category is always
   `major/minor`; a name without `/` is a major category. So `その他` is the major one,
   and `車/その他` is a minor one. A name cannot contain `/`, and a name that is not in
-  the tree is refused; kv never guesses. The one exception is the old name in
+  the tree is refused; kv never guesses. `none` cannot be a name, because
+  `kv categorize` uses it for "uncategorized". The one exception is the old name in
   `category_changes`, which must not be in the tree (9). **[Builder]**
 - There is no fixed or variable cost type yet. Only budgets would use it, and they are
   not in the first release (2). **[Builder]**
@@ -891,6 +899,8 @@ Two places, with one clear owner each:
   - The old name must be gone from the tree, and the new one must be in it. Each
     category needs its own entry, also the minor ones of a renamed major category.
   - An entry can stay in the file. It does nothing when nothing uses the old name.
+  - kv applies a changed mapping (6.7) first. So a category that only the old mapping
+    used is not in use any more, and can go without an entry.
 - Users can keep `kv.json` in their own private repository.
 - `kv export` writes the database contents the user entered (rules, balances, FX
   rates, hand-set categories, "checked" marks, rows left out of totals) to JSON, for the user's own backup.
@@ -1020,7 +1030,7 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or one without a value (net worth empty, account named), also when its `opened_at` is not set and another liability has a value; closed account (zero); no-debt mark: means zero with and without liability accounts, loses to an entered value, does not count for an account with a row on or before the date, still counts when the first row is dated later; charges since the last unpaid total are shown and do not change net worth |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; same result for any import order; a checked row stays checked after another import |
-| Where a category comes from | each source alone, and all pairs in the order of 6.8; a learned category: used for later rows, fills stored rows without a category, changes no row that has one and none that the user set to uncategorized, not used for another account or for transfers (stored before or imported later), replaced by a later correction, forgotten with "uncategorized"; history: one, two, and three equal ME rows, an older fourth one that differs (no effect), one of the last three differs or has no mapped category (nothing), only transfers (nothing), an ME row whose category or transfer mark was changed later (no effect); a transfer from ME with a mapped category keeps it as `source`; same result for ME and card files in any order; the two limits of 6.8, each in both orders (two ME files with another category for one row; a correction before and after the ME file); a changed mapping is applied again and changes nothing that the user set; `is_transfer` never changes; a row that matches a learned category and a transfer rule is a transfer without a category, and gets the category when the mark is removed; `kv verify` still passes |
+| Where a category comes from | each source alone, and all pairs in the order of 6.8; a learned category: used for later rows, fills stored rows without a category, changes no row that has one and none that the user set to uncategorized, not used for another account or for transfers (stored before or imported later), replaced by a later correction, forgotten with "uncategorized"; history: one, two, and three equal ME rows, an older fourth one that differs (no effect), one of the last three differs or has no mapped category (nothing), only transfers (nothing), an ME row whose category or transfer mark was changed later (no effect); a transfer from ME with a mapped category keeps it as `source`; same result for ME and card files in any order; the three limits of 6.8, each in both orders (two ME files with another category for one row; a correction before and after the ME file; after a correction, one ME file that ends the history and one that brings it back); a changed mapping is applied again and changes nothing that the user set; `is_transfer` never changes; a row that matches a learned category and a transfer rule is a transfer without a category, and gets the category when the mark is removed; `kv verify` still passes |
 | Categories | a row with only a major category: in the total of the major one, in the line 中項目なし, found by the filter, not in `kv review`, not shared; the lines add up to the total; a learned rule with only a major category is used for later rows; `その他` and `車/その他` are two categories in the mapping, by hand, in a rule, and in an AI answer; a name that is not in the tree refused, and one such AI answer stores nothing of the file, prints only a number, and a corrected file for the same run is taken |
 | Changed category tree | a category in use removed (refused, nothing changed, numbers right); one not in use removed (fine); renamed and merged with `category_changes`: rows, learned and hand-written rules, and AI answers move, and `category_by` stays; the same file again changes nothing; old name still in the tree, or new name not in it, refused |
 | Web changes | the three actions and their undo; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |

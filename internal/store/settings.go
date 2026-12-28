@@ -89,6 +89,9 @@ func takeOver(tx *sql.Tx, cfg *config.Config) error {
 		ON CONFLICT (id) DO UPDATE SET fingerprint = excluded.fingerprint`, cfg.Fingerprint); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
+	if err := takeOverCategories(tx, cfg.Categories); err != nil {
+		return err
+	}
 	return updatePeriods(tx, cfg)
 }
 

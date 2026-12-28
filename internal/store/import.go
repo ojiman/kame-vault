@@ -98,6 +98,9 @@ func (s *Store) Import(f ImportFile, beforeCommit func() error) (ImportResult, e
 		if res, err = s.insertFile(tx, f, rows, keep); err != nil {
 			return err
 		}
+		if _, err := updateCategories(tx, s.categories, "import_batch_id = ?", res.Batch); err != nil {
+			return err
+		}
 		if cutover != nil {
 			if _, err := tx.Exec("UPDATE cutover SET used = 1"); err != nil {
 				return fmt.Errorf("database: %w", err)
@@ -481,18 +484,18 @@ func (s *Store) insertTransaction(tx *sql.Tx, plugin string, batch int64, source
 		return false, refuse("line %d: the date is outside the holiday calendar", r.Line)
 	}
 	var yen *int64
-	if r.Amount.Currency == "JPY" { // exchange rates come with M3
+	if r.Amount.Currency == "JPY" { // exchange rates come with M5
 		yen = &r.Amount.Minor
 	}
 	transfer := r.Hints.IsTransfer != nil && *r.Hints.IsTransfer
 	inTotals := r.Hints.IncludeInTotals == nil || *r.Hints.IncludeInTotals
 	_, err = tx.Exec(`INSERT INTO transactions (account_id, date, amount, currency, amount_jpy, description, memo,
 			source_category, is_transfer, include_in_totals, source_is_transfer, source_in_totals, period,
-			source_period, plugin_id, external_id, identity_key, import_batch_id, source_line)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?)`,
+			source_period, plugin_id, external_id, identity_key, import_batch_id, source_line, shop)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?)`,
 		r.account, r.Date.String(), r.Amount.Minor, r.Amount.Currency, yen, r.Description, r.Memo,
 		r.Hints.Category, transfer, inTotals, r.Hints.IsTransfer, r.Hints.IncludeInTotals, p.String(),
-		sourcePeriod, plugin, r.ExternalID, r.identity, batch, r.Line)
+		sourcePeriod, plugin, r.ExternalID, r.identity, batch, r.Line, normalize(r.Description))
 	if err != nil {
 		return false, fmt.Errorf("database: %w", err)
 	}

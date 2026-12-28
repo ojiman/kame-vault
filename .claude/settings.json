@@ -33,7 +33,8 @@
       "Edit(/scripts/check.sh)",
       "Edit(/tests/acceptance/m1/**)",
       "Edit(/tests/acceptance/m2import/**)",
-      "Edit(/tests/acceptance/m2migrate/**)"
+      "Edit(/tests/acceptance/m2migrate/**)",
+      "Edit(/tests/acceptance/m3categories/**)"
     ]
   },
   "sandbox": {

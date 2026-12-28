@@ -18,10 +18,18 @@ You need the Go version in `go.mod`.
 go build -o ~/bin/kv ./cmd/kv
 ```
 
+If your terminal then says `command not found: kv`, it does not look in `~/bin`. This
+line changes that for the terminal that is open. To keep it, put it in `~/.zshrc` too:
+
+```
+export PATH="$HOME/bin:$PATH"
+```
+
 ## 2. Try it first
 
 Use a folder that you can throw away. The migration cannot be changed after the
-first import that used it, so the first try should not be the real one.
+first import that used it, so the first try should not be the real one. `KV_DATA_DIR` is
+for the terminal that is open, so set it again in each new one.
 
 ```
 export KV_DATA_DIR=~/kame-vault-data/trial
@@ -40,6 +48,12 @@ Write `$KV_DATA_DIR/kv.json`:
     {"plugin": "mf_me", "ref": "Example Card in ME", "account": "card"},
     {"plugin": "mf_me", "ref": "Example Bank in ME", "account": "bank"}
   ],
+  "source_categories": {
+    "mf_me": {
+      "食費/食料品": "食費/食料品",
+      "食費/カフェ": "食費/外食"
+    }
+  },
   "period": {"start_day": 25, "shift": "previous_business_day"},
   "migration": {
     "me_period": {"start_day": 25, "shift": "previous_business_day"},
@@ -53,6 +67,7 @@ Write `$KV_DATA_DIR/kv.json`:
 | `accounts` | your accounts. `id` is your own short name; it stays the same forever |
 | `kind` | `bank`, `card`, `securities`, `pension`, `crypto`, `points`, `emoney`, `cash`, `real_estate`, or `loan` |
 | `account_refs` | `ref` is the name in the ME column 保有金融機関, exactly as it is there. If one is missing, the import names it |
+| `source_categories` | where the categories of ME go (section 4). You can add it later |
 | `period` | when your month starts in kame-vault |
 | `migration.me_period` | when your month started **in ME**. `shift` is for a start on a weekend or holiday: `none`, `previous_business_day`, or `next_business_day` |
 | `migration.cutover` | the last ME month that you want to use. It must be over |
@@ -116,15 +131,78 @@ says how many rows are missing, extra, or changed.
 
 A refused file stays in the inbox, and nothing of it is stored.
 
-## 4. Do it for real
+## 4. Categories
+
+kv has a short list of categories. ME has many more, so you say once where each of them
+goes. A category is `major/minor`, or only `major`, and always has its full name.
+
+1. In `source_categories`, write the ME category (大項目/中項目) on the left and yours on
+   the right. A name on the right that is not in the list is refused.
+2. Look at what has no category yet. It is one line for each shop, the newest first, and
+   below them the ME categories that you have not written down yet:
+
+```
+kv review
+```
+
+3. Set the rest by hand, as much as you like. The number is the first one in the line.
+   kv then uses the category for this shop from now on, and for older rows of the shop
+   that have none. A row that has a category keeps it:
+
+```
+kv categorize 123 食費/外食
+kv categorize 123 none
+```
+
+`none` makes the row uncategorized again. A new row that is not from ME also gets a
+category if the last three ME rows of the same account and shop agree on one.
+
+Transfers and rows that ME does not count (計算対象) are not in the review.
+
+The list is in the [design](superpowers/specs/2026-12-19-product-design.md) (6.10); a wrong
+name in `kv categorize` shows it too. For your own list, write **all** of your categories
+in `kv.json`:
+
+```json
+"categories": [
+  {"name": "食費", "minor": ["食料品", "外食"]},
+  {"name": "ペット"}
+]
+```
+
+You can change `source_categories` at any time: kv applies it again, and keeps what you
+set by hand. If you remove or rename a category that your own choices use, kv stops until
+you say where it goes. To rename one, change three things in the same edit: the name in
+`categories`, the same name on the right side of `source_categories`, and
+`category_changes`, with the old name on the left:
+
+```json
+"categories": [
+  {"name": "食費", "minor": ["食料品", "外で食べる"]},
+  {"name": "ペット"}
+],
+"source_categories": {
+  "mf_me": {
+    "食費/食料品": "食費/食料品",
+    "食費/カフェ": "食費/外で食べる"
+  }
+},
+"category_changes": {"食費/外食": "食費/外で食べる"}
+```
+
+What you set by hand is only in the database. Until kv has an export, **copy the whole data
+folder** from time to time, while no `kv` is running.
+
+## 5. Do it for real
 
 Do the same with your real data folder, for example `~/kame-vault-data/main`, and an
-empty database. Copy `kv.json` from the trial. **If the trial had no `cutover`, add it
+empty database. Copy `kv.json` from the trial. What you set with `kv categorize` stays in the
+trial, so set only a few there. **If the trial had no `cutover`, add it
 now**: without it, kv refuses the files of your bank and card for accounts that are
 also in ME. Follow section 3 again, with `kv migrate confirm`. Then delete the trial folder: it has
 your real data too.
 
-## 5. After the move
+## 6. After the move
 
 This step needs a plugin for your bank or card. There is none in this version yet.
 

@@ -28,6 +28,7 @@ type Config struct {
 	AccountRefs []AccountRef
 	Period      period.Rule
 	Migration   Migration
+	Categories  Categories
 	Fingerprint string // changes with every change of the file
 
 	path string // empty if it was not read from a file
@@ -128,6 +129,9 @@ func parse(data []byte) (*Config, error) {
 			} `json:"me_period"`
 			Cutover string `json:"cutover"`
 		} `json:"migration"`
+		Categories       []majorCategory              `json:"categories"`
+		SourceCategories map[string]map[string]string `json:"source_categories"`
+		CategoryChanges  map[string]string            `json:"category_changes"`
 	}
 	file.Period.StartDay, file.Period.Shift = 1, "none"
 
@@ -226,9 +230,13 @@ func parse(data []byte) (*Config, error) {
 			problem("migration.cutover: %w", err)
 		}
 	}
+	categories, err := newCategories(file.Categories, file.SourceCategories, file.CategoryChanges)
+	if err != nil {
+		errs = append(errs, err)
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return &Config{Accounts: file.Accounts, AccountRefs: file.AccountRefs, Period: rule,
-		Migration: migration, Fingerprint: fingerprint(data)}, nil
+		Migration: migration, Categories: categories, Fingerprint: fingerprint(data)}, nil
 }

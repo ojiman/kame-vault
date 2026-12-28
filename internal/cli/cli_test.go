@@ -96,6 +96,11 @@ func TestArguments(t *testing.T) {
 		{"matched list x", 2, "number"},
 		{"matched add 1", 2, "<batch>:<line>"},
 		{"matched add 1:2", 1, "no matched row 1:2"},
+		{"review", 0, "Every row"},
+		{"review --al", 2, "unknown command"},
+		{"categorize x 食費", 2, "first number"},
+		{"categorize 1 食費", 1, "no such transaction"},
+		{"categorize 1 外食", 1, "食費/外食"},
 	} {
 		var out bytes.Buffer
 		code := Run(strings.Fields(c.args), Env{DataDir: dir, Terminal: true, Stdout: &out, Stderr: &out})
@@ -111,5 +116,18 @@ func TestArguments(t *testing.T) {
 	out.Reset()
 	if code := Run([]string{"config", "check"}, Env{Terminal: true, Stdout: &out, Stderr: &out}); code != 1 || !strings.Contains(out.String(), "KV_DATA_DIR") {
 		t.Errorf("no data folder: exit code %d, %s", code, out.String())
+	}
+}
+
+// kv categorize 1 "$c" with an empty variable must not remove anything.
+func TestCategorizeWithAnEmptyName(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kv.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	code := Run([]string{"categorize", "1", ""}, Env{DataDir: dir, Terminal: true, Stdout: &out, Stderr: &out})
+	if code != 2 || !strings.Contains(out.String(), "write none") {
+		t.Errorf("exit code %d\n%s", code, out.String())
 	}
 }

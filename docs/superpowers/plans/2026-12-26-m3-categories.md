@@ -86,15 +86,15 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
 
 ## Tasks
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m3categories/`. Owner
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m3categories/`. Owner
   review, then lock. The tests, one line each:
   - *Default tree*: without `categories` in `kv.json` the tree is that of §6.10; with it,
     only the user's own.
   - *Names*: `その他` and `車/その他` are two categories, in the mapping and by hand. A
     name that is not in the tree is refused in both places, and nothing changes.
   - *Mapping*: ME rows get their category as `source`, with a minor one or only a
-    major one. A category without a mapping is listed by `Review` and stays
-    uncategorized.
+    major one. Rows without a mapping stay uncategorized if nothing else in §6.8 gives
+    them a category.
   - *Changed mapping*: applied again to stored rows, also after an entry was removed.
     Rows that the user set stay, also those set to uncategorized.
   - *Learned*: a corrected row changes later imports of the same account and
@@ -109,30 +109,33 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   - *History*: every case in design §13.
   - *Order of sources*: each pair in the table of §6.8.
   - *Any order*: ME and card files in every order, one by one and together in the inbox,
-    give the same categories. The two limits of §6.8, each in both orders: two ME files
+    give the same categories. Two limits of §6.8, each in both orders: two ME files
     with another category for one row, and a correction before and after the ME file.
+    The third one was found in review, and has its test in `internal/store`.
   - *Imported again*: the same files again, and with `Again`, change no category.
   - *Review*: no transfers, no rows left out of totals, no rows with only a major
     category; one line for a shop, with the right number and the newest row; newest
-    first. With 21 shops the command shows 20 lines and says that there is 1 more;
+    first. ME categories without a mapping are named if a row in the review has them. With 21 shops the command shows 20 lines and says that there is 1 more;
     `--all` shows 21; with 20 it says nothing.
   - *Changed tree*: every case in design §13 except hand-written rules and AI answers.
     Learned categories are part of it: after a rename and after a merge, a later import
-    gets the new name. A category that only a learned one uses counts as in use.
+    gets the new name. A category that only the old mapping used can be removed.
   - *Nothing else changes*: amounts, dates, and flags are the same after every action
     above, and `Verify` passes.
-  - *Database from M2*: a database with rows opens, and its ME rows get their categories.
+  - *No description*: such a row teaches nothing, and gets nothing from others.
+  - *Database from M2*: a database with rows opens, and its rows get their categories.
+    Everything that was in it stays the same, in every table.
   - *Without a terminal*: `kv review` and `kv categorize` refuse. Errors about
     categories have only numbers.
-- [ ] **Task 2: Config.** The three keys, the default tree, and all checks that need no
+- [x] **Task 2: Config.** The three keys, the default tree, and all checks that need no
   database.
-- [ ] **Task 3: Store.** Schema v3: `category`, `category_by`, and the normalized
+- [x] **Task 3: Store.** Schema v3: `category`, `category_by`, and the normalized
   description on `transactions`; `learned_categories`. One function works out the category
   of a row; import, settings, and corrections all use it, each inside its own write
   transaction.
-- [ ] **Task 4: CLI.** `kv review`, `kv categorize`. After an import, kv says how many rows
+- [x] **Task 4: CLI.** `kv review`, `kv categorize`. After an import, kv says how many rows
   have no category.
-- [ ] **Task 5: Setup guide, and the owner's trial.** `docs/setup.md`: the mapping, with
+- [x] **Task 5: Setup guide, and the owner's trial.** `docs/setup.md`: the mapping, with
   made-up examples. Then the owner uses their own mapping on the trial data.
 
 ## What to look at closely in review

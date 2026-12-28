@@ -36,6 +36,10 @@ const usage = `kv keeps household accounts on your own computer.
         show rows that were not added, because an equal row is stored
   kv matched add <batch>:<line>
         add such a row as a separate purchase
+  kv review [--all]
+        show what has no category yet, one line for each shop
+  kv categorize <row> <category>
+        set the category of a row, for example 食費/外食, or none
   kv migrate confirm
         confirm that the last Money Forward ME file is complete
   kv verify mf_me <folder>
@@ -58,6 +62,7 @@ var errShown = errors.New("already shown")
 // Run runs one command and returns the exit code: 0 only if all of it worked.
 func Run(args []string, env Env) int {
 	err := run(args, env)
+	var refusal store.Refusal
 	switch {
 	case err == nil:
 		return 0
@@ -66,6 +71,8 @@ func Run(args []string, env Env) int {
 	case errors.As(err, &errUsage{}):
 		fmt.Fprintf(env.Stderr, "kv: %s\n\n%s", clean(err.Error()), usage)
 		return 2
+	case !env.Terminal && errors.As(err, &refusal) && refusal.Public != "":
+		err = errors.New(refusal.Public)
 	case !env.Terminal && !errors.As(err, &errPublic{}):
 		err = errors.New("kv stopped because of a problem with the data folder; run this command at a terminal to see it")
 	}
@@ -87,6 +94,10 @@ func run(args []string, env Env) error {
 		return matchedList(args[2:], env)
 	case command == "matched add" && len(args) == 3:
 		return matchedAdd(args[2], env)
+	case args[0] == "review" && (len(args) == 1 || len(args) == 2 && args[1] == "--all"):
+		return review(len(args) == 2, env)
+	case args[0] == "categorize" && len(args) == 3:
+		return categorize(args[1], args[2], env)
 	case command == "migrate confirm" && len(args) == 2:
 		return migrateConfirm(env)
 	case command == "verify mf_me" && len(args) == 3:
@@ -165,6 +176,9 @@ func runImport(args []string, env Env) error {
 		printReport(env.Stdout, r, o.DryRun, env.Terminal)
 		refused = refused || r.Status == importer.Refused
 	}
+	if err == nil && !o.DryRun {
+		err = printUncategorized(env.Stdout, s)
+	}
 	switch {
 	case err != nil:
 		return err
@@ -172,6 +186,21 @@ func runImport(args []string, env Env) error {
 		return errShown
 	case len(reports) == 0:
 		fmt.Fprintln(env.Stdout, "The inbox is empty.")
+	}
+	return nil
+}
+
+func printUncategorized(w io.Writer, s *store.Store) error {
+	r, err := s.Review()
+	if err != nil {
+		return err
+	}
+	rows := 0
+	for _, g := range r.Groups {
+		rows += g.Rows
+	}
+	if rows > 0 {
+		fmt.Fprintf(w, "%d rows in the totals have no category; kv review shows them\n", rows)
 	}
 	return nil
 }
@@ -306,6 +335,82 @@ func matchedAdd(arg string, env Env) error {
 		return err
 	}
 	fmt.Fprintf(env.Stdout, "Added %d:%d as a separate purchase.\n", batch, line)
+	return nil
+}
+
+// reviewLines is how many shops kv review shows without --all.
+const reviewLines = 20
+
+func review(all bool, env Env) error {
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	r, err := s.Review()
+	if err != nil {
+		return err
+	}
+	if len(r.Groups) == 0 {
+		fmt.Fprintln(env.Stdout, "Every row that counts in totals has a category.")
+		return nil
+	}
+	shown := r.Groups
+	if !all {
+		shown = shown[:min(len(shown), reviewLines)]
+	}
+	for _, g := range shown {
+		amount, err := formatMoney(g.Newest.Amount)
+		if err != nil {
+			return err
+		}
+		count := ""
+		if g.Rows > 1 {
+			count = fmt.Sprintf("  (%d rows)", g.Rows)
+		}
+		fmt.Fprintf(env.Stdout, "%6d  %s  %s  %s  [%s]%s\n",
+			g.Newest.ID, g.Newest.Date, amount, clean(g.Newest.Description), clean(g.Newest.Account), count)
+	}
+	if n := len(r.Groups) - len(shown); n > 0 {
+		fmt.Fprintf(env.Stdout, "and %d more; kv review --all shows them\n", n)
+	}
+	fmt.Fprintln(env.Stdout, "\nTo set one: kv categorize <first number of the line> <category>")
+	if len(r.Unmapped) > 0 {
+		fmt.Fprintln(env.Stdout, "\nNot in source_categories in kv.json:")
+		for _, c := range r.Unmapped {
+			fmt.Fprintf(env.Stdout, "  %s\n", clean(c))
+		}
+	}
+	return nil
+}
+
+func categorize(row, category string, env Env) error {
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	id, err := strconv.ParseInt(row, 10, 64)
+	if err != nil {
+		return errUsage{errors.New("the row is the first number in a line of kv review")}
+	}
+	switch category {
+	case "": // for example an empty variable in a shell
+		return errUsage{errors.New("the category is empty; to set a row to uncategorized, write none")}
+	case "none":
+		category = ""
+	}
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	filled, err := s.Categorize(id, category)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(env.Stdout, "Done. Other rows that got the same category: %d\n", filled)
 	return nil
 }
 
