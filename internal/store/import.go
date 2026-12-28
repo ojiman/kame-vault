@@ -484,7 +484,7 @@ func (s *Store) insertTransaction(tx *sql.Tx, plugin string, batch int64, source
 		return false, refuse("line %d: the date is outside the holiday calendar", r.Line)
 	}
 	var yen *int64
-	if r.Amount.Currency == "JPY" { // exchange rates come with M5
+	if r.Amount.Currency == "JPY" { // exchange rates come with the first plugin that needs them
 		yen = &r.Amount.Minor
 	}
 	transfer := r.Hints.IsTransfer != nil && *r.Hints.IsTransfer

@@ -162,8 +162,8 @@ type Info struct {
 
 type Result struct {
     Transactions []Transaction
-    Balances     []Balance      // balance of one account on one date
-    Holdings     []Holding      // securities position on one date
+    Balances     []Balance      // balance of one account at the end of one date (6.6)
+    Holdings     []HoldingList  // everything one account holds on one date; can be empty (6.6)
     Assets       []AssetClassTotal // migration only: totals by asset class
     Coverage     *DateRange     // dates the file covers, if the file says so
     Warnings     []Warning      // rows skipped on purpose, with line numbers
@@ -181,7 +181,7 @@ type Transaction struct {
 ```
 
 `Money`, `civil.Date`, and the other types are defined in `pluginkit`; the
-exact fields of `Balance`, `Holding`, and `Hints` are **[Builder]**.
+exact fields of `Balance`, `HoldingList`, and `Hints` are **[Builder]**.
 
 `pluginkit` also gives helpers, so plugins stay small: Shift_JIS (CP932)
 decoding that fails on bad bytes, a CSV reader that keeps line numbers, date
@@ -232,6 +232,9 @@ config, never in this repository.
    written. **Agents never open real files**: whatever an agent reads goes to
    its model provider. **[Decided]** Real files are never committed. Formats
    are never guessed: if no shape output is available yet, the plugin waits.
+3. Other cards, banks, and pension accounts (`dc`), each in its own pull request, in the
+   same way. **[Decided]** How to read an institution that has no file to download is
+   decided when its turn comes. Until then its account is not followed (6.6).
 
 ## 6. Data model
 
@@ -242,7 +245,7 @@ The earlier data model stays, with these changes.
 1. Keep the source: every row points to its import batch and source line, and
    the raw file is archived. This is for tracing and checking, not for
    rebuilding: v1 has **no rebuild command**. User judgments (categories,
-   added matched rows, balances) live only in the database, so the database is what gets
+   added matched rows) live only in the database, so the database is what gets
    backed up. **[Builder]**
 2. Import is idempotent.
 3. Money is integer. Native amount in minor units with its currency, and a
@@ -260,10 +263,11 @@ The earlier data model stays, with these changes.
 | `transactions` | see 6.3 |
 | `learned_categories` | account, normalized description → category (6.8) |
 | `category_rules` | rules that the user writes: priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag |
-| `balance_snapshots` | account, date, native amount, `amount_jpy` |
-| `securities`, `holdings` | holdings: account, security, date, quantity (fixed scale integer), cost and value in yen |
+| `balance_snapshots` | account, date, native amount, `amount_jpy`, number of the account's rows on that date in the file (6.6) |
+| `holding_lists` | account, date. One complete list, also when it is empty (6.6) |
+| `securities`, `holdings` | holdings: list, security, `tax_wrapper`, quantity (fixed scale integer), cost and value in yen. Cash in the account is a line too |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
-| `fx_rates` | date, currency, `rate_micro` (see 6.5). Entered by hand or read from a bank CSV. |
+| `fx_rates` | date, currency, `rate_micro` (see 6.5). Where rates come from is decided with the first plugin that needs one; the aim is that nobody types them. |
 | `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts. The archive path follows from the hash and the name |
 | `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
 | `cutover` | what `kv migrate confirm` stored (6.7): the ME period, the ME period rule, the date, the SHA-256 of the ME file, and if it is locked |
@@ -353,7 +357,7 @@ Two cases kv cannot see: **[Builder]**
   is stored. The user finds the other one with `kv matched list`.
 - One purchase whose date, amount, or description the company changed between two
   downloads. Both are stored. The user leaves one out of totals. This is looked at
-  again with the first card plugin (M5).
+  again with the first card plugin (M4).
 
 A plugin gives every row an `ExternalID`, or no row. kv refuses a file that breaks
 this, also compared with the stored rows of the same plugin: kv could not see that
@@ -361,12 +365,14 @@ a row with an ID is the one it stored without. **[Builder]**
 
 **Same file again.** Two files are the same when the plugin, the bytes (SHA-256),
 and what the plugin takes from the file name (`SourcePeriod`, `Coverage`, account
-refs) are equal. The bytes alone are not enough: months without transactions are
-files with only a header, and equal for every month. When the same file comes
-again, kv says so and imports nothing. The user can still read it again with `kv
-import --again <file>`, for example after a plugin was fixed: missing rows are
-added by the rules above. Rows that were stored with wrong values stay, and the
-user leaves them out of totals. v1 has no command to undo an import. **[Decided]**
+refs, and the dates of balances and holding lists) are equal. The bytes alone are
+not enough: months without transactions are files with only a header, and equal for
+every month, and so are two empty lists of holdings from different days. When the
+same file comes again, kv says so and imports nothing. The user can still read it
+again with `kv import --again <file>`, for example after a plugin was fixed: missing
+rows are added by the rules above. Rows that were stored with wrong values stay, and
+the user leaves them out of totals. v1 has no command to undo an import.
+**[Decided]**
 
 **All or nothing.** If one row cannot be read, or an account is not in `kv.json`,
 nothing from that file is stored and the file does not count as imported. The
@@ -425,49 +431,63 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   those without (6.10). Next to the minor categories, the rest is shown as its own
   line, 中項目なし, so that the lines always add up to the total. **[Builder]**
 
-### 6.6 Assets, liabilities, and net worth
+### 6.6 Assets
 
+- **Balances come only from imported files.** Nobody types a balance.
+  **[Decided]** A bank file has the balance after each row, a securities file the value
+  of each holding.
 - **Show what is there, and show how old it is.** kv never waits for complete
   data and never fixes a number for good. For any date it uses the latest value
-  of each account on or before that date. When the user imports or enters more
+  of each account on or before that date. When the user imports more
   data later, all pages, also for past dates, show the new result.
   **[Decided]**
 - **Age is always visible.** **[Builder]**
   - Every balance is shown with its own date.
   - Every total says how old its oldest part is, and which account that is. A
     value more than 14 days older than the date shown is marked as old.
-  - An account **may exist** on a date unless `closed_at` is before the date or
-    `opened_at` is after it. With no `opened_at`, it may exist on any earlier
-    date.
   - After `closed_at` an account is zero and is not marked as old.
-  - An account that may exist but has no value on or before the date is named
-    next to the total as "not entered". It is never silently counted as zero.
-- **Net worth** = assets − liabilities, both by the rule above.
-  - If any liability account that may exist has no value on or before the date,
-    or if no liability account may exist on it, the liabilities are **unknown**,
-    not zero, unless a no-debt mark covers the date (next point). Then the page
-    shows total assets, leaves net worth empty, and says what is not entered. It
-    never shows assets as net worth.
-  - For periods with no debt, the user can say so with
-    `kv balance no-debt <period>`. The page shows it as entered by the user. On a
-    date in that period it means zero for every liability account without a value,
-    and also when there is no liability account at all. An entered value always
-    wins. The mark does not count for an account that has a row, not from the
-    migration, dated on or before the date shown: that account needs a real
-    value. Rows dated later never change what the mark means.
-- **Unpaid card charges are a liability.** They are never taken out of total
-  assets; net worth is shown next to it. **[Decided]**
-  - In the first release the user enters the unpaid total from the card
-    company's site (`kv balance set`), when they want to. It is one value like
-    any other, with its date.
-  - Next to it, the page shows the charges imported since that date, as
-    information only. They do not change the liability.
-  - kv does not calculate the unpaid total from charges and payments. The bank
-    and the card company book a payment on different days, so such a number can be
-    wrong for good, not only old. This is looked at again when the first card
-    plugin is built and the real file format is known.
-- Asset history uses `asset_class_snapshots` before the migration cutover, and
-  `balance_snapshots` + `holdings` after it.
+- **Not every account has to be followed.** The user imports files only for the
+  accounts that matter to them. **[Decided]** An account without a value on or before
+  the date is not in the total and is never silently counted as zero: next to the
+  total, the page says how many such accounts there are, with a link to their names.
+  Accounts of a kind that is not an asset (`card`, `loan`), closed accounts, and those
+  with an `opened_at` after the date are not in this number. **[Builder]**
+- **No net worth in the first release.** It needs every debt, and the files do not have
+  them all. The page shows total assets and calls them that. **[Decided]**
+  - Next to the total, as information only, the page shows the card charges of the
+    current period. They are never taken out of total assets.
+- **One value for each account and date.** **[Builder]**
+  - A bank plugin gives the balance after the last transaction of each day. It knows
+    the order of the rows in its file. If the file does not show the order, it gives
+    no balance for that day and a warning.
+  - A file downloaded during a day has only the first part of that day. So for each
+    account and date, the file with the most rows of the account on that date counts, in
+    whatever order the files are imported. kv always keeps the highest number, also when
+    the balance is the same. If two files have the same number and another balance, the
+    stored one stays and kv reports it, as in 6.4.
+  - This needs days that start at their first row. The oldest day in a file can be cut
+    off at the start, so it gives no balance, unless `Coverage` has that day.
+- **Holdings are always a complete list.** The value of the account is the sum of its
+  latest list. A security that is not in that list is sold and counts no more, and an
+  empty list means zero. kv never takes the latest value of each security on its own.
+  **[Builder]**
+  - A plugin gives a list only if the file has everything in the account. If the file has
+    only a part, or if this cannot be known, the file is refused.
+  - NISA and taxable holdings of one securities account are in one list; each line has
+    its own `tax_wrapper`. So nothing is left over when one of them becomes empty.
+  - If two files have another list for the same account and date, the stored one stays
+    and kv reports it, as in 6.4.
+- **Nothing is counted twice.** An account has balances or holding lists, never both.
+  Cash in a securities account is a line in its list. A file that would give an account
+  the other kind is refused. **[Builder]**
+- **Where the asset history comes from.** **[Builder]**
+  - No ME asset history: balances and holding lists for all dates, also when a cutover
+    is set.
+  - ME asset history and a cutover: for dates before `cutover_date` only
+    `asset_class_snapshots` (ME), from `cutover_date` on only balances and holding lists.
+  - ME asset history without a cutover: only ME, and the page says so.
+  - The cutover skips transactions only. Balances and holding lists from before it are
+    stored, and can be the latest value of their account on a later date.
 - **Change since an earlier date.** The default comparison is 7 days earlier;
   the user can switch to one month or one year earlier (same day number, or the
   last day of a shorter month). It does not depend on when the user last opened
@@ -478,8 +498,10 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     the change, and names what is on one side only. Otherwise the user would see
     a gain or a loss that never happened. This is the case when an account got
     its first value in between, and when one date is before the migration cutover
-    (totals by asset class) and the other after it (accounts). The history line
-    has a visible mark at the cutover and at each first value.
+    (totals by asset class) and the other after it (accounts). ME counted
+    every account it knew, so the total can fall at the cutover when some of them are
+    not followed any more. The history line has a visible mark at the cutover and at
+    each first value.
   - If there is no data at all on the earlier date, no change is shown.
   - kv does not split a change into market moves and money moved in or out. That
     would need every trade and deposit. **[Decided]**
@@ -576,8 +598,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 - **How the cutover is applied.** At import time, with the same date for both
   sides:
   - `mf_me` rows with `source_period` after the cutover label are skipped.
-  - For any other plugin, rows of an **ME account** that are dated before
-    `cutover_date` are skipped.
+  - For any other plugin, transactions of an **ME account** that are dated before
+    `cutover_date` are skipped. Balances and holding lists are not (6.6).
   - An **ME account** is an account that an `mf_me` account ref points to in
     `kv.json`. This comes from the config, not from what is already in the
     database, so the result does not depend on import order (for example,
@@ -589,6 +611,10 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     same file can simply be imported again. Accounts that are not ME accounts are not limited.
   - Every skipped row is counted in the import report, never silent.
   When the cutover is decided is the user's choice; the app does not assume one.
+- **If ME stops in the middle of a period,** for example when the paid plan ends, the
+  cutover is the last period that is complete. The rows of the unfinished one are
+  skipped, and the files of the bank and the card bring these days. An account without
+  such files has no rows after the cutover.
 - **Verify.** `kv verify mf_me <folder>` compares the database with the export
   files, for every ME period up to the cutover. For each `source_period`, both
   sides must have exactly the same rows: ID, date, account, amount,
@@ -857,8 +883,8 @@ period function reads it from there. Holidays are not computed by rule.
   commands: `import --inbox`, `share show`, `share answer`, `status`, and
   `config check`. Nothing else exists there, also commands added later, until
   this list names it. So an agent can suggest a category, but only a person can
-  accept it, set one by hand, create a rule, add a matched row, enter a
-  balance, or see the web key. **[Builder]**
+  accept it, set one by hand, create a rule, add a matched row, or see
+  the web key. **[Builder]**
 - **How an agent is kept in agent mode.** **[Builder]**
   - All commands outside `kv agent` are for a person. They refuse to run without
     an interactive terminal, except `kv serve`, and `kv import --inbox` for
@@ -884,7 +910,7 @@ Two places, with one clear owner each:
 | Where | What | Changed by |
 |---|---|---|
 | `kv.json` in the data folder | Setup that rarely changes: accounts, account refs, category tree, source-category mapping, period settings, `check.large_amount` and `check.from`, `web.public_url`, migration cutover and ME period rule, AI allowlist and share exclude patterns | The user edits the file. The app **never writes it**. |
-| Database | Everything that happens during use: hand-set and learned categories, rules, "checked" marks, rows left out of totals, balances, FX rates, "no debt" marks, accepted AI answers, matched rows that were added | `kv` commands, and the three web actions in section 10 |
+| Database | Everything that happens during use: hand-set and learned categories, rules, "checked" marks, rows left out of totals, FX rates, accepted AI answers, matched rows that were added | `kv` commands, and the three web actions in section 10 |
 
 - JSON needs no new library. `kv config check` validates the file; the app
   refuses to start with an invalid config. Changes are applied on the next run.
@@ -902,7 +928,7 @@ Two places, with one clear owner each:
   - kv applies a changed mapping (6.7) first. So a category that only the old mapping
     used is not in use any more, and can go without an entry.
 - Users can keep `kv.json` in their own private repository.
-- `kv export` writes the database contents the user entered (rules, balances, FX
+- `kv export` writes the database contents the user entered (rules, FX
   rates, hand-set categories, "checked" marks, rows left out of totals) to JSON, for the user's own backup.
 
 ## 10. Views (web)
@@ -918,7 +944,7 @@ familiar parts of Money Forward ME. **[Decided]**
 | V0 | Home | Left: total assets, change, history line, breakdown (V4). Right: spending to check (6.9), income and spending of the current period |
 | V1 | Income and spending | By period, last 6–12 periods |
 | V2 | Income and spending | Spending by category, compared with the previous period and the same period last year. A major category shows its minor ones and 中項目なし (6.5). Each line opens its rows in V6 |
-| V3 | Assets | Total assets, liabilities, net worth (6.6). History as a line (3 months, 6 months, 1 year, all) and as a table (date × asset class) |
+| V3 | Assets | Total assets (6.6). History as a line (3 months, 6 months, 1 year, all) and as a table (date × asset class) |
 | V4 | Assets | Breakdown by asset class or by account, as a pie chart with a table next to it. NISA and taxable shown separately |
 | V6 | Transactions | One period. Columns in the order ME users know: in totals, date, description, amount, account, category, checked. Filters: to check only, category (a major one includes its minor ones; 中項目なし can be chosen), account, text |
 
@@ -928,7 +954,7 @@ V5 (budget vs. actual) is not in the first release.
   same parts: amount, change, history line, and what it consists of. A slice of
   the pie opens the same page as its row in the table. Holdings also show
   profit or loss in yen and percent when the source gives the cost.
-- **The pie chart** shows assets only, never liabilities. The table next to it
+- **The pie chart** shows assets only. The table next to it
   has every number, so nothing depends on color or on hovering.
 - **The history line** does not start at zero, so that small changes are
   visible. The page says so.
@@ -993,11 +1019,9 @@ kv share answer <run> <file>   # item ID → category answers, stored as ai
 kv review accept               # person only: accept AI answers, optionally as rules
 kv categorize <row> <category>   # hand-set a category by its full name (6.10); learns for later rows (6.8)
 kv rule add|list|rm ...
-kv balance set <account> <date> <amount>
-kv balance no-debt <period>
-kv fx set <currency> <date> <rate>
+kv fx set <currency> <date> <rate>   # only if no file has the rate (6.2)
 kv export
-kv status                     # what is old or not entered, rows to review and to check
+kv status                     # which balances are old, rows to review and to check
 kv migrate confirm            # person only: the cutover ME period was fully exported
 kv verify mf_me <folder>      # person only: compare DB with the ME export
 kv config check
@@ -1027,8 +1051,9 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; cutover before stored ME rows refused, also when only the ME period rule changed; an account that becomes an ME account when it already has rows from a new source; two errors in one period that cancel out in the sum make verify fail; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date`, repeated until every missing day is covered; not ended by a file that ends before `cutover_date` |
 | Duplicates | same file twice (told, nothing added), also with `--again`; two header-only files for different periods are two files; after `--again`, a matched row is not listed or added twice; a plugin fixed in between, then `--again` adds only the missing rows; overlapping files, in every order and repeated, give the same rows; two equal purchases in one file, and in two files (one stored, the other added with `kv matched add`, once only); a row left out of totals does not come back; a known `ExternalID` with the same and with changed contents, and equal rows without an ID but with other source flags (reported, first one stays, in both orders of the files); same amount in different currencies is not a duplicate; one unreadable row or unknown account stores nothing, and the same file goes in after the fix |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
-| Net worth | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value added later for a past date changes that date and later ones, not earlier ones; no liability accounts, or one without a value (net worth empty, account named), also when its `opened_at` is not set and another liability has a value; closed account (zero); no-debt mark: means zero with and without liability accounts, loses to an entered value, does not count for an account with a row on or before the date, still counts when the first row is dated later; charges since the last unpaid total are shown and do not change net worth |
-| Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with only one account entered (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
+| One value for each account and date | two balances on one day, with the file sorted either way (the last one counts); three files of one day with 1, 2, and 3 rows, where the first and the last have the same balance, in every order (same result); the oldest day of a file, with and without `Coverage`; same number of rows and another balance (stored one stays, reported); a security that is sold is gone from the total; everything sold (empty list, zero); an empty list, a full one, and the same empty file again with a later date in its name (zero at the end); a list with only the taxable holdings after the NISA ones are sold; a file with only a part of the holdings refused; an account with balances gets a holding list, and the other way round (refused); the day before the cutover, the cutover day, a bank file with a transaction and a balance from the day before it (the transaction is skipped, the balance counts from the cutover on), ME without a cutover, a cutover without ME asset history, and no ME at all |
+| Total assets | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value imported later for a past date changes that date and later ones, not earlier ones; an account without a value (not in the total, counted next to it, its name behind the link); a card, a loan, a closed account, and one opened after the date are not in that number; closed account (zero); card charges are shown and do not change the total |
+| Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with a value for only one account (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; same result for any import order; a checked row stays checked after another import |
 | Where a category comes from | each source alone, and all pairs in the order of 6.8; a learned category: used for later rows, fills stored rows without a category, changes no row that has one and none that the user set to uncategorized, not used for another account or for transfers (stored before or imported later), replaced by a later correction, forgotten with "uncategorized"; history: one, two, and three equal ME rows, an older fourth one that differs (no effect), one of the last three differs or has no mapped category (nothing), only transfers (nothing), an ME row whose category or transfer mark was changed later (no effect); a transfer from ME with a mapped category keeps it as `source`; same result for ME and card files in any order; the three limits of 6.8, each in both orders (two ME files with another category for one row; a correction before and after the ME file; after a correction, one ME file that ends the history and one that brings it back); a changed mapping is applied again and changes nothing that the user set; `is_transfer` never changes; a row that matches a learned category and a transfer rule is a transfer without a category, and gets the category when the mark is removed; `kv verify` still passes |
 | Categories | a row with only a major category: in the total of the major one, in the line 中項目なし, found by the filter, not in `kv review`, not shared; the lines add up to the total; a learned rule with only a major category is used for later rows; `その他` and `車/その他` are two categories in the mapping, by hand, in a rule, and in an AI answer; a name that is not in the tree refused, and one such AI answer stores nothing of the file, prints only a number, and a corrected file for the same run is taken |
@@ -1066,4 +1091,4 @@ further: the owner wants new institutions to come as pull requests.
   pie chart), or plain SVG without a library, as in the prototype.
 - Exact JSON shape of `kv.json`.
 - Order of work, as long as the period function and the `mf_me` plugin come
-  first.
+  first. The order is in the [roadmap](../../roadmap.md).
