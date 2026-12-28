@@ -89,59 +89,67 @@ func meFile(period string, buys ...buy) file {
 // --- A data folder ------------------------------------------------------------
 
 type world struct {
-	t       *testing.T
-	dir     string // the data folder
-	store   *store.Store
-	options importer.Options
+	t          *testing.T
+	dir        string // the data folder
+	card, name string // the ID and the name of the only account
+	store      *store.Store
+	options    importer.Options
 }
 
 // newWorld makes a data folder with one card, which has no ME history.
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, dir: t.TempDir()}
-	w.options.Plugins = plugins.All()
-	w.open(false)
-	return w
+	return makeWorld(t, "card", "Example Card", nil)
 }
 
 // afterMove makes a data folder where the card has ME history, and the cutover is
 // confirmed with an ME file for the period 2026-11 with these purchases.
 func afterMove(t *testing.T, november ...buy) *world {
 	t.Helper()
-	w := &world{t: t, dir: t.TempDir()}
+	f := meFile("2026-11", november...)
+	return makeWorld(t, "card", "Example Card", &f)
+}
+
+// makeWorld makes a data folder. The name of the card is also its name in ME. With an ME
+// file, the cutover is confirmed with it.
+func makeWorld(t *testing.T, id, name string, me *file) *world {
+	t.Helper()
+	w := &world{t: t, dir: t.TempDir(), card: id, name: name}
 	w.options.Plugins = plugins.All()
-	w.open(true)
-	w.putInInbox(meFile("2026-11", november...))
-	if _, err := migrate.Confirm(w.store); err != nil {
-		t.Fatalf("confirm: %v", err)
+	w.open(me != nil)
+	if me != nil {
+		w.putInInbox(*me)
+		if _, err := migrate.Confirm(w.store); err != nil {
+			t.Fatalf("confirm: %v", err)
+		}
 	}
 	return w
 }
 
-func settings(t *testing.T, move bool) string {
-	t.Helper()
+func (w *world) settings(move bool) string {
+	w.t.Helper()
 	type object map[string]any
-	refs := []object{{"plugin": "smbc_card", "ref": "vpass", "account": "card"}}
+	refs := []object{{"plugin": "smbc_card", "ref": "vpass", "account": w.card}}
 	file := object{
-		"accounts": []object{{"id": "card", "name": "Example Card", "kind": "card", "currency": "JPY"}},
+		"accounts": []object{{"id": w.card, "name": w.name, "kind": "card", "currency": "JPY"}},
 		"period":   object{"start_day": 1, "shift": "none"},
 	}
 	if move {
-		refs = append(refs, object{"plugin": "mf_me", "ref": "Example Card", "account": "card"})
+		refs = append(refs, object{"plugin": "mf_me", "ref": w.name, "account": w.card})
 		file["source_categories"] = object{"mf_me": object{"食費/カフェ": "食費/外食"}}
 		file["migration"] = object{"cutover": "2026-11", "me_period": object{"start_day": 25, "shift": "previous_business_day"}}
 	}
 	file["account_refs"] = refs
 	out, err := json.Marshal(file)
 	if err != nil {
-		t.Fatal(err)
+		w.t.Fatal(err)
 	}
 	return string(out)
 }
 
 func (w *world) open(move bool) {
 	w.t.Helper()
-	w.write(filepath.Join(w.dir, "kv.json"), settings(w.t, move))
+	w.write(filepath.Join(w.dir, "kv.json"), w.settings(move))
 	cfg, err := config.Load(w.dir)
 	if err != nil {
 		w.t.Fatalf("kv.json: %v", err)

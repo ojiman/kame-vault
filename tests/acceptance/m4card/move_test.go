@@ -122,54 +122,109 @@ func TestWhatTheUserSees(t *testing.T) {
 				if strings.Contains(text, shop.shop) {
 					t.Errorf("a row that is in the final file is shown:\n%s", text)
 				}
-			} else {
-				if len(extra) != 1 {
-					t.Errorf("more than the month and the number:\n%s", text)
-				}
-				// Other days, shops, amounts, holders, and cards: the output is the same, so nothing
-				// in it tells them.
-				others := func(f file) file {
-					f.text = strings.NewReplacer(cp932("ご本人"), cp932("ご家族"), "EXAMPLE TARO", "SOMEONE ELSE",
-						"1234-56", "9876-54", "EXAMPLE CARD", "ANOTHER CARD").Replace(f.text)
-					return f
-				}
-				a, b, c := buy{"11-21", "BOOKS", 81}, buy{"11-30", "TRAIN", 92000}, buy{"12-14", "HOTEL", 6543}
-				secret := run(newWorld(t), terminal, others(early("2027-01", a, b, c)), others(final("2027-01", c)), others(early("2027-02", buy{"12-19", "CAFE", 1})))
-				for i := range got {
-					if !slices.Equal(got[i], secret[i]) {
-						t.Errorf("the output depends on what is in the file:\n%s\n\n%s", strings.Join(got[i], "\n"), strings.Join(secret[i], "\n"))
-					}
-					if text := strings.Join(got[i], "\n"); regexp.MustCompile("vpass|Example").MatchString(text) { // from kv.json
-						t.Errorf("the output names the account:\n%s", text)
-					}
-				}
+			} else if len(extra) != 1 {
+				t.Errorf("more than the month and the number:\n%s", text)
 			}
 			w.putInInbox(early("2027-02", buy{"12-29", "MARKET", 800}))
-			if _, out := w.kv(terminal, "import", "--inbox", "--dry-run"); strings.Contains(out, "final file") {
-				t.Errorf("a dry run has nothing to say about it:\n%s", out)
+			if code, out := w.kv(terminal, "import", "--inbox", "--dry-run"); code != 0 || strings.Contains(out, "final file") {
+				t.Errorf("a dry run has nothing to say about it: exit code %d\n%s", code, out)
 			}
 		})
 	}
 }
 
-// linesAbout counts the lines that have the date, the amount, and the shop of a stored
-// purchase, and also its ID.
+// linesAbout counts the lines about a stored purchase: first its ID, as in kv review, and
+// then its date, its amount, and the shop.
 func (w *world) linesAbout(lines []string, b buy) (n int) {
 	w.t.Helper()
 	var id string
 	w.database(func(db *sql.DB) error {
 		return db.QueryRow("SELECT id FROM transactions WHERE description = ?", b.shop).Scan(&id)
 	})
-	amount := regexp.MustCompile(fmt.Sprintf(`(^|[^-+\d])-%d,%03d($|[^\d])`, b.yen/1000, b.yen%1000))
 	for _, line := range lines {
-		if strings.Contains(line, "2026-"+b.day) && amount.MatchString(line) && strings.Contains(line, b.shop) {
-			rest := strings.NewReplacer("2026-"+b.day, "", b.shop, "").Replace(amount.ReplaceAllString(line, " "))
-			if regexp.MustCompile(`\b` + id + `\b`).MatchString(rest) {
-				n++
-			}
+		words := strings.Fields(line)
+		if len(words) > 0 && strings.TrimPrefix(words[0], "#") == id && slices.Contains(words, "2026-"+b.day) &&
+			slices.Contains(words, fmt.Sprintf("-%d,%03d", b.yen/1000, b.yen%1000)) && slices.Contains(words, b.shop) {
+			n++
 		}
 	}
 	return n
+}
+
+// Without a terminal, kv says the same about two people who have files of the same form,
+// but other shops, days, amounts, names, cards, and accounts. So its output tells none of
+// them, in whatever way it is written.
+func TestNothingPrivateWithoutATerminal(t *testing.T) {
+	type person struct {
+		id, name string
+		buys     []buy
+		hide     *strings.Replacer
+	}
+	one := person{"card", "Example Card", []buy{{"12-05", "CANCELLED", 7654}, {"12-06", "OTHER", 3210}, {"12-07", "SHOP", 500}, {"12-28", "MARKET", 700}}, strings.NewReplacer()}
+	two := person{"hobby", "Second Plastic", []buy{{"11-29", "BOOKS", 81}, {"11-30", "TRAIN", 92000}, {"12-14", "HOTEL", 6543}, {"12-19", "CAFE", 1}},
+		strings.NewReplacer(cp932("ご本人"), cp932("ご家族"), "EXAMPLE TARO", "SOMEONE ELSE", "EXAMPLE HANAKO", "NOBODY", "1234-56", "9876-54",
+			"6543-21", "1111-11", "EXAMPLE CARD", "ANOTHER CARD", "Example Card", "Second Plastic", "EXAMPLE STORE", "BAKERY",
+			"EXAMPLE SHOP", "GARDEN", "EXAMPLE TOLL", "BRIDGE", "EXAMPLE REMARK", "FOR TWO", ",10.00,USD,150.0000,", ",9.00,EUR,166.6667,")}
+
+	outputs := func(p person, move bool) (out []string) {
+		hidden := func(f file) *file { return &file{f.name, p.hide.Replace(f.text)} }
+		var me *file
+		if move {
+			me = hidden(meFile("2026-11", buy{"11-20", p.buys[0].shop, p.buys[0].yen}))
+		}
+		w := makeWorld(t, p.id, p.name, me)
+		a, b, c, d := p.buys[0], p.buys[1], p.buys[2], p.buys[3]
+		if move {
+			a.day = "11-25" // the cutover, so no day is missing: kv tells everybody which days are
+		}
+		unknown := meFile("2026-10", buy{"10-20", a.shop, a.yen}) // from an account that is not in kv.json
+		unknown.text = strings.ReplaceAll(unknown.text, "Example Card", p.name+" 2")
+		march := slices.Clone(earlyLines)
+		for i := range march {
+			march[i] = strings.ReplaceAll(march[i], "'27/01", "'27/03")
+		}
+		for i, step := range []struct {
+			add  *file // into the inbox
+			code int
+			args string
+		}{
+			{hidden(early("2027-01", a, b, c)), 0, "import --inbox --dry-run"},
+			{nil, 0, "import --inbox"},
+			{hidden(final("2027-01", c)), 0, "import --inbox --dry-run"},
+			{nil, 0, "import --inbox"}, // two rows are not in it
+			{hidden(early("2027-02", d)), 0, "import --inbox"},
+			{hidden(final("2027-02", d)), 0, "import --inbox"}, // everything is in it
+			{hidden(final("2027-02", d)), 0, "import --inbox"}, // again
+			{hidden(raw("202703.csv", march...)), 0, "import --inbox"},
+			{hidden(raw("202703.csv", finalLines...)), 0, "import --inbox"}, // foreign purchases, remarks
+			{hidden(final("2027-01", b, c)), 1, "import --inbox --dry-run"}, // a second final file
+			{nil, 1, "import --inbox"},
+			{hidden(raw("202704.csv", finalLines[:3]...)), 1, "import --inbox"}, // cut off
+			{hidden(early("2027-05", a, buy{b.day, b.shop, -b.yen})), 1, "import --inbox"},
+			{&unknown, 1, "import --inbox"},
+		} {
+			if step.add != nil {
+				w.putInInbox(*step.add)
+			}
+			code, text := w.kv(false, strings.Fields(step.args)...)
+			if code != step.code {
+				t.Errorf("step %d: exit code %d, want %d:\n%s", i+1, code, step.code, text)
+			}
+			if strings.Contains(text, "vpass") { // the same for everybody
+				t.Errorf("step %d: the output has the account ref:\n%s", i+1, text)
+			}
+			out = append(out, text)
+		}
+		return out
+	}
+	for _, move := range []bool{false, true} {
+		a, b := outputs(one, move), outputs(two, move)
+		for i := range a {
+			if a[i] != b[i] {
+				t.Errorf("after ME %t, step %d: the output depends on what is in the files or in kv.json:\n%s\n%s", move, i+1, a[i], b[i])
+			}
+		}
+	}
 }
 
 // A database from before this milestone. Nothing in it changes, and kv still knows which
@@ -179,7 +234,7 @@ func TestDatabaseFromM3(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, dir: t.TempDir()}
+	w := &world{t: t, dir: t.TempDir(), card: "card", name: "Example Card"}
 	w.options.Plugins = plugins.All()
 	w.database(func(db *sql.DB) error { _, err := db.Exec(string(dump)); return err })
 	const newColumns = "%statement%"
