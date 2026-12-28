@@ -364,15 +364,24 @@ waiting for the final one would show a charge that the user did not make weeks l
   stored rows, only those of the same payment month: a purchase that did not change is
   stored once, and two equal purchases that are charged in different months are both
   stored. **[Builder]**
-- **A final file is the check of its month.** kv keeps how often each row is in the final
-  file (the highest number, if there is more than one final file). For each month with a final file, stored rows that are in totals and are more than
-  that are "not in the final file". After every import of a card file, kv counts them for
-  all months, and lists them to a person at a terminal. Such a row was cancelled, it moved
-  to another month, or it changed; in the last two cases the purchase is now stored twice.
-  The user decides, and can leave the row out of totals. kv does not remove it. Rows that
-  the user added with `kv matched add` are not counted.
-  **[Builder]**
-- The stored rows and the count do not depend on the order of the files.
+- **A final file is the check of its month.** kv keeps how often each row is in the
+  final file (`final_rows`). For each month with a final file, stored rows that are in
+  totals and are more than that are "not in the final file". After every import of a
+  card file, kv counts them for all months, and lists them to a person at a terminal.
+  Such a row was cancelled, it moved to another month, or it changed; in the last two
+  cases the purchase is now stored twice. The user decides, and can leave the row out of
+  totals. kv does not remove it. Rows that the user added with `kv matched add` are not
+  counted. **[Builder]**
+- **A month has one final list.** A final file with other rows than the one imported before
+  is refused: both cannot be right, and with both stored, the check would find nothing.
+  This is the one case where the order of card files matters. The same rows in another
+  file are fine. The same file with `--again` replaces its own list, for example after a
+  plugin was fixed. **[Builder]**
+- A final file without any purchase is not known yet and is refused (the format document of
+  the plugin says so). Until the plugin can read it, such a month is not checked.
+- Otherwise the stored rows and the count do not depend on the order of the files.
+- `kv matched` works inside one payment month too: which lines it lists, and how many equal
+  rows it says are stored.
 
 Two cases kv cannot see: **[Builder]**
 
@@ -1073,7 +1082,7 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; cutover before stored ME rows refused, also when only the ME period rule changed; an account that becomes an ME account when it already has rows from a new source; two errors in one period that cancel out in the sum make verify fail; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date`, repeated until every missing day is covered; not ended by a file that ends before `cutover_date` |
 | Duplicates | same file twice (told, nothing added), also with `--again`; two header-only files for different periods are two files; after `--again`, a matched row is not listed or added twice; a plugin fixed in between, then `--again` adds only the missing rows; overlapping files, in every order and repeated, give the same rows; two equal purchases in one file, and in two files (one stored, the other added with `kv matched add`, once only); a row left out of totals does not come back; a known `ExternalID` with the same and with changed contents, and equal rows without an ID but with other source flags (reported, first one stays, in both orders of the files); same amount in different currencies is not a duplicate; one unreadable row or unknown account stores nothing, and the same file goes in after the fix |
-| Card charges before and after they are final | a purchase in both files of a month is stored once, also when the shop is written in full-width letters in one of them; two equal purchases in the files of two months are both stored, in every order, and none is counted; one that is only in the earlier file is counted; one that moved to the next month is stored twice and counted once; a changed amount (both stored, the old one counted); two equal purchases, one of them cancelled (one counted); a counted row that is left out of totals, and one added with `kv matched add`, are not counted; two earlier files and a final one, in every order (same rows, same count); the count is there again after an import for another month; rows that the cutover skips are not counted; without a terminal only the number |
+| Card charges before and after they are final | a purchase in both files of a month is stored once, also when the shop is written in full-width letters in one of them; two equal purchases in the files of two months are both stored, in every order, and none is counted; one that is only in the earlier file is counted; one that moved to the next month is stored twice and counted once; a changed amount (both stored, the old one counted); two equal purchases, one of them cancelled (one counted); a counted row that is left out of totals, and one added with `kv matched add`, are not counted; two earlier files and a final one, in every order (same rows, same count); the count is there again after an import for another month; rows that the cutover skips are not counted; a second final file of a month with a changed amount, with one row more, and with one row less (refused, nothing changed, in both orders), and one with the same rows in another order (taken); `--again` with a final file after the plugin was fixed; without a terminal only the number |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | One value for each account and date | two balances on one day, with the file sorted either way (the last one counts); three files of one day with 1, 2, and 3 rows, where the first and the last have the same balance, in every order (same result); the oldest day of a file, with and without `Coverage`; same number of rows and another balance (stored one stays, reported); a security that is sold is gone from the total; everything sold (empty list, zero); an empty list, a full one, and the same empty file again with a later date in its name (zero at the end); a list with only the taxable holdings after the NISA ones are sold; a file with only a part of the holdings refused; an account with balances gets a holding list, and the other way round (refused); the day before the cutover, the cutover day, a bank file with a transaction and a balance from the day before it (the transaction is skipped, the balance counts from the cutover on), ME without a cutover, a cutover without ME asset history, and no ME at all |
 | Total assets | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value imported later for a past date changes that date and later ones, not earlier ones; an account without a value (not in the total, counted next to it, its name behind the link); a card, a loan, a closed account, and one opened after the date are not in that number; closed account (zero); card charges are shown and do not change the total |

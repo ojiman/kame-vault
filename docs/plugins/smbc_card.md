@@ -80,7 +80,8 @@ in the memo.
 It refuses the whole file, naming the line but no values, when a line is not one of those
 above, or a "must" in the tables is not true. So it stops at everything that nobody has
 seen yet: refunds (a negative amount), instalments, revolving payments, a foreign
-purchase in a final file that is written in another way, and a month without a purchase.
+purchase in a final file that is written in another way, and a month without a purchase (only a
+grand total of 0).
 It never skips or guesses a line.
 
 Not known yet: whether the date, shop, or amount of a purchase changes when the charges

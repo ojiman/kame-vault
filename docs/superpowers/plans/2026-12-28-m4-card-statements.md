@@ -30,7 +30,7 @@ owner has approved the tests and locked them, as for M3.
    charged in different months are both stored. The price: a purchase that moves to the
    next month is stored twice, until the user leaves one out. kv says so.
 3. **A final file is used as a check** of the rows that came earlier (§6.4). kv counts what
-   is not in it, and changes nothing.
+   is not in it, and changes nothing. A month has one final list: another one is refused.
 4. **All cards of one login are one account.** The file before the charges are final does
    not say which card it is. Decided by the owner.
 5. **Everything unexpected stops the file.** Decided by the owner. So a month with a refund
@@ -84,10 +84,14 @@ file". At a terminal it lists them, with their number, date, amount, and descrip
   - *Totals*: a wrong subtotal, a wrong grand total, no grand total, a line after it, and a
     subtotal for two blocks (right).
   - *Unexpected*: every "must" of the format document, one by one: the file is refused as a
-    whole, with the line and without a value. Also a negative amount and an empty file.
+    whole, with the line and without a value. Also a negative amount, an
+    empty file, and a final file with only a grand total of 0.
   - *Detect*: takes both kinds, and no ME file; the ME plugin takes neither.
   - *Once*: every case in design §13, "Card charges before and after they are final".
-  - *Rows added by hand*: `kv matched add` for a card row keeps its payment month.
+  - *Matched rows*: `kv matched add` for a card row keeps its payment month. With equal
+    rows in two months, `kv matched list` says how many are stored in the month of the
+    line. Two final files with the same bytes and other months in their names: the lines of
+    both are listed.
   - *Weekly*: three files of one month, each with more rows, in every order: the same rows.
   - *After ME*: with a cutover, card rows before it are skipped and ME rows after it too.
     Together in the inbox in every order: the same rows.
