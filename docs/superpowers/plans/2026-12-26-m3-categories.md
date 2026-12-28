@@ -135,7 +135,7 @@ is written as `none`: `kv categorize 123 食費/外食`, `kv categorize 123 none
   transaction.
 - [x] **Task 4: CLI.** `kv review`, `kv categorize`. After an import, kv says how many rows
   have no category.
-- [ ] **Task 5: Setup guide, and the owner's trial.** `docs/setup.md`: the mapping, with
+- [x] **Task 5: Setup guide, and the owner's trial.** `docs/setup.md`: the mapping, with
   made-up examples. Then the owner uses their own mapping on the trial data.
 
 ## What to look at closely in review

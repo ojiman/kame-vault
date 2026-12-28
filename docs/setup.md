@@ -18,10 +18,18 @@ You need the Go version in `go.mod`.
 go build -o ~/bin/kv ./cmd/kv
 ```
 
+If your terminal then says `command not found: kv`, it does not look in `~/bin`. This
+line changes that for the terminal that is open. To keep it, put it in `~/.zshrc` too:
+
+```
+export PATH="$HOME/bin:$PATH"
+```
+
 ## 2. Try it first
 
 Use a folder that you can throw away. The migration cannot be changed after the
-first import that used it, so the first try should not be the real one.
+first import that used it, so the first try should not be the real one. `KV_DATA_DIR` is
+for the terminal that is open, so set it again in each new one.
 
 ```
 export KV_DATA_DIR=~/kame-vault-data/trial
