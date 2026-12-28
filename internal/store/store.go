@@ -43,6 +43,7 @@ type Transaction struct {
 
 	SourceCategory string
 	SourcePeriod   string // the period label from the source, for ME rows only
+	StatementMonth string // the payment month, for card rows only
 	PluginID       string
 	ExternalID     string
 	Batch          int64

@@ -366,12 +366,12 @@ waiting for the final one would show a charge that the user did not make weeks l
   stored. **[Builder]**
 - **A final file is the check of its month.** kv keeps how often each row is in the
   final file (`final_rows`). For each month with a final file, stored rows that are in
-  totals and are more than that are "not in the final file". After every import of a
-  card file, kv counts them for all months, and lists them to a person at a terminal.
-  Such a row was cancelled, it moved to another month, or it changed; in the last two
-  cases the purchase is now stored twice. The user decides, and can leave the row out of
-  totals. kv does not remove it. Rows that the user added with `kv matched add` are not
-  counted. **[Builder]**
+  totals and are more than that are "not in the final file". After every import, kv
+  counts them for all months, and lists them to a person at a terminal. Such a row was
+  cancelled, it moved to another month, or it changed; in the last two cases the
+  purchase is now stored twice. The user decides, and can leave the row out of totals.
+  kv does not remove it. Rows that the user added with `kv matched add` are not counted.
+  **[Builder]**
 - **A month has one final list.** A final file with other rows than the one imported before
   is refused: both cannot be right, and with both stored, the check would find nothing.
   This is the one case where the order of card files matters. The same rows in another

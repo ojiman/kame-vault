@@ -1,0 +1,99 @@
+{
+  "Transactions": [
+    {
+      "Line": 2,
+      "AccountRef": "vpass",
+      "Date": {
+        "Year": 2026,
+        "Month": 12,
+        "Day": 5
+      },
+      "Amount": {
+        "Minor": -1234,
+        "Currency": "JPY"
+      },
+      "Description": "EXAMPLE STORE",
+      "Memo": "EXAMPLE TARO",
+      "ExternalID": "",
+      "Hints": {
+        "Category": "",
+        "IsTransfer": null,
+        "IncludeInTotals": null
+      }
+    },
+    {
+      "Line": 3,
+      "AccountRef": "vpass",
+      "Date": {
+        "Year": 2026,
+        "Month": 12,
+        "Day": 4
+      },
+      "Amount": {
+        "Minor": -1500,
+        "Currency": "JPY"
+      },
+      "Description": "EXAMPLE SHOP",
+      "Memo": "EXAMPLE TARO EXAMPLE REMARK",
+      "ExternalID": "",
+      "Hints": {
+        "Category": "",
+        "IsTransfer": null,
+        "IncludeInTotals": null
+      }
+    },
+    {
+      "Line": 5,
+      "AccountRef": "vpass",
+      "Date": {
+        "Year": 2026,
+        "Month": 12,
+        "Day": 3
+      },
+      "Amount": {
+        "Minor": -300,
+        "Currency": "JPY"
+      },
+      "Description": "EXAMPLE TOLL",
+      "Memo": "EXAMPLE TARO",
+      "ExternalID": "",
+      "Hints": {
+        "Category": "",
+        "IsTransfer": null,
+        "IncludeInTotals": null
+      }
+    },
+    {
+      "Line": 8,
+      "AccountRef": "vpass",
+      "Date": {
+        "Year": 2026,
+        "Month": 11,
+        "Day": 28
+      },
+      "Amount": {
+        "Minor": -500,
+        "Currency": "JPY"
+      },
+      "Description": "カフェ　テスト",
+      "Memo": "EXAMPLE HANAKO",
+      "ExternalID": "",
+      "Hints": {
+        "Category": "",
+        "IsTransfer": null,
+        "IncludeInTotals": null
+      }
+    }
+  ],
+  "Assets": null,
+  "SourcePeriod": null,
+  "Coverage": null,
+  "Statement": {
+    "Month": {
+      "Year": 2027,
+      "Month": 1
+    },
+    "Final": true
+  },
+  "Warnings": null
+}

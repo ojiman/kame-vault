@@ -27,14 +27,16 @@ between the six digits and `.csv`, if it does not start with a digit: `202701 (1
 |---|---|---|
 | 1 | date of use, `YYYY/M/D`. Month and day have one or two digits | `Date` |
 | 2 | shop | `Description` |
-| 3 | who used the card | `Memo` |
+| 3 | who used the card | `Memo`, first |
 | 4 | way of payment | must be `1回払い` |
 | 5 | not known, always empty | must be empty |
 | 6 | payment month, `'YY/MM` | must be the month in the file name |
 | 7 | amount in yen | `Amount`, as money out |
 | 8 | the same amount, or empty in a foreign purchase | must be equal to 7, or empty if 10 to 13 are filled |
 | 9 | not known, always empty | must be empty |
-| 10 to 13 | foreign purchase: amount, currency, rate, date. All four or none | `Memo` |
+| 10 to 13 | foreign purchase: amount, currency, rate, date. All four or none | `Memo`, after 3 |
+
+The parts of a memo are joined with a space: `ご家族 10.00 USD 150.0000 01/05`.
 
 ## Final
 
@@ -63,7 +65,7 @@ EXAMPLE HANAKO,1234-56**-****-****,EXAMPLE CARD
 | 3 | amount used | must be equal to 6 |
 | 4, 5 | way of payment and number of the payment, full-width digits | must be `１` |
 | 6 | amount to pay in yen | `Amount`, as money out |
-| 7 | remark, often empty | `Memo`, after the holder |
+| 7 | remark, often empty | `Memo`, after the holder of the block |
 
 Every subtotal must be the sum of the purchases since the one before it, and the grand
 total the sum of all. There must be at least one purchase.
