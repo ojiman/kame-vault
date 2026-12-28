@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -156,28 +157,40 @@ func (w *world) linesAbout(lines []string, b buy) (n int) {
 // them, in whatever way it is written.
 func TestNothingPrivateWithoutATerminal(t *testing.T) {
 	type person struct {
-		id, name string
-		buys     []buy
-		hide     *strings.Replacer
+		id, name, meDay string
+		buys            []buy
+		hide            *strings.Replacer
+		values          map[string]bool // every field of the files
 	}
-	one := person{"card", "Example Card", []buy{{"12-05", "CANCELLED", 7654}, {"12-06", "OTHER", 3210}, {"12-07", "SHOP", 500}, {"12-28", "MARKET", 700}}, strings.NewReplacer()}
-	two := person{"hobby", "Second Plastic", []buy{{"11-29", "BOOKS", 81}, {"11-30", "TRAIN", 92000}, {"12-14", "HOTEL", 6543}, {"12-19", "CAFE", 1}},
-		strings.NewReplacer(cp932("ご本人"), cp932("ご家族"), "EXAMPLE TARO", "SOMEONE ELSE", "EXAMPLE HANAKO", "NOBODY", "1234-56", "9876-54",
-			"6543-21", "1111-11", "EXAMPLE CARD", "ANOTHER CARD", "Example Card", "Second Plastic", "EXAMPLE STORE", "BAKERY",
-			"EXAMPLE SHOP", "GARDEN", "EXAMPLE TOLL", "BRIDGE", "EXAMPLE REMARK", "FOR TWO", ",10.00,USD,150.0000,", ",9.00,EUR,166.6667,")}
+	one := person{"card", "Example Card", "20",
+		[]buy{{"12-05", "CANCELLED", 7654}, {"12-06", "OTHER", 3210}, {"12-07", "SHOP", 501}, {"12-28", "MARKET", 700}},
+		strings.NewReplacer(), map[string]bool{}}
+	two := person{"hobby", "Second Plastic", "13",
+		[]buy{{"11-29", "BOOKS", 81}, {"11-30", "TRAIN", 92000}, {"12-14", "HOTEL", 6543}, {"12-19", "CAFE", 99}},
+		strings.NewReplacer(cp932("ご本人"), cp932("ご家族"), cp932("ご家族"), cp932("ご本人"), "EXAMPLE TARO", "SOMEONE ELSE",
+			"EXAMPLE HANAKO", "NOBODY", "1234-56", "9876-54", "6543-21", "1111-11", "EXAMPLE CARD", "ANOTHER CARD",
+			"Example Card", "Second Plastic", "EXAMPLE STORE", "BAKERY", "EXAMPLE SHOP", "GARDEN", "EXAMPLE TOLL", "BRIDGE",
+			cp932("カフェ　テスト"), "THEATER", "EXAMPLE REMARK", "FOR TWO", ",10.00,USD,150.0000,12/05", ",9.00,EUR,166.6667,12/09",
+			"2026/12/05", "2026/12/12", "2026/12/5,", "2026/12/12,", "2026/12/04", "2026/12/11", "2026/12/4,", "2026/12/11,",
+			"2026/12/03", "2026/12/10", "2026/11/28", "2026/11/27",
+			"1234", "2345", "1500", "1700", "300,", "400,", "3034", "4445", "3534", "5045", "500", "600"), map[string]bool{}}
 
+	missingDays := regexp.MustCompile(`(MISSING DAYS: \D*)\d{4}-\d\d-\d\d to \d{4}-\d\d-\d\d`)
 	outputs := func(p person, move bool) (out []string) {
-		hidden := func(f file) *file { return &file{f.name, p.hide.Replace(f.text)} }
+		hidden := func(f file) *file {
+			f.text = p.hide.Replace(f.text)
+			for _, v := range strings.FieldsFunc(f.text, func(r rune) bool { return strings.ContainsRune(",\"\r\n", r) }) {
+				p.values[strings.ReplaceAll(strings.TrimPrefix(v, "-"), "/0", "/")] = true
+			}
+			return &f
+		}
+		a, b, c, d := p.buys[0], p.buys[1], p.buys[2], p.buys[3]
 		var me *file
 		if move {
-			me = hidden(meFile("2026-11", buy{"11-20", p.buys[0].shop, p.buys[0].yen}))
+			me = hidden(meFile("2026-11", buy{"11-" + p.meDay, a.shop, a.yen}))
 		}
 		w := makeWorld(t, p.id, p.name, me)
-		a, b, c, d := p.buys[0], p.buys[1], p.buys[2], p.buys[3]
-		if move {
-			a.day = "11-25" // the cutover, so no day is missing: kv tells everybody which days are
-		}
-		unknown := meFile("2026-10", buy{"10-20", a.shop, a.yen}) // from an account that is not in kv.json
+		unknown := meFile("2026-10", buy{"10-" + p.meDay, a.shop, a.yen}) // from an account that is not in kv.json
 		unknown.text = strings.ReplaceAll(unknown.text, "Example Card", p.name+" 2")
 		march := slices.Clone(earlyLines)
 		for i := range march {
@@ -201,7 +214,7 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 			{nil, 1, "import --inbox"},
 			{hidden(raw("202704.csv", finalLines[:3]...)), 1, "import --inbox"}, // cut off
 			{hidden(early("2027-05", a, buy{b.day, b.shop, -b.yen})), 1, "import --inbox"},
-			{&unknown, 1, "import --inbox"},
+			{hidden(unknown), 1, "import --inbox"},
 		} {
 			if step.add != nil {
 				w.putInInbox(*step.add)
@@ -213,7 +226,13 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 			if strings.Contains(text, "vpass") { // the same for everybody
 				t.Errorf("step %d: the output has the account ref:\n%s", i+1, text)
 			}
-			out = append(out, text)
+			if step.code != 0 && !strings.Contains(step.args, "--dry-run") { // a refused file stays there
+				if err := os.RemoveAll(filepath.Join(w.dir, "inbox")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// kv tells everybody which days no file covers (design §6.7), but nothing else.
+			out = append(out, missingDays.ReplaceAllString(text, "$1"))
 		}
 		return out
 	}
@@ -223,6 +242,15 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 			if a[i] != b[i] {
 				t.Errorf("after ME %t, step %d: the output depends on what is in the files or in kv.json:\n%s\n%s", move, i+1, a[i], b[i])
 			}
+		}
+	}
+
+	// The test can only see what is not the same for both.
+	same := strings.FieldsFunc(cp932("1回払い １ 1 0 '27/1 '27/2 '27/3 '27/5 ご本人 ご家族 食費 カフェ "+
+		"計算対象 日付 内容 金額（円） 保有金融機関 大項目 中項目 メモ 振替 ID"), func(r rune) bool { return r == ' ' })
+	for v := range one.values {
+		if two.values[v] && !slices.Contains(same, v) {
+			t.Errorf("this test has %q in the files of both", v)
 		}
 	}
 }
