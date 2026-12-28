@@ -26,11 +26,14 @@ owner has approved the tests and locked them, as for M3.
 
 1. **Both kinds of file are imported,** before and after the charges are final (§6.4).
    Decided by the owner.
-2. **A final file is used as a check** of the rows that came earlier (§6.4). kv counts what
+2. **Rows are compared only inside one payment month** (§6.4). Two equal purchases that are
+   charged in different months are both stored. The price: a purchase that moves to the
+   next month is stored twice, until the user leaves one out. kv says so.
+3. **A final file is used as a check** of the rows that came earlier (§6.4). kv counts what
    is not in it, and changes nothing.
-3. **All cards of one login are one account.** The file before the charges are final does
+4. **All cards of one login are one account.** The file before the charges are final does
    not say which card it is. Decided by the owner.
-4. **Everything unexpected stops the file.** Decided by the owner. So a month with a refund
+5. **Everything unexpected stops the file.** Decided by the owner. So a month with a refund
    or an instalment cannot be imported until the plugin knows how these look.
 
 ## Not in M4
@@ -60,12 +63,14 @@ type Statement struct {
 
 // plugins/smbccard: New(), ID "smbc_card", KindCard, account ref "vpass"
 
-// internal/store: import_batches gets statement_month and statement_final (schema v4)
-//   ImportResult gets NotInFinal []Transaction // stored rows that the final file does not have
+// internal/store, schema v4:
+//   import_batches and transactions get statement_month; import_batches gets statement_final
+//   final_rows: plugin, month, identity key, how often it is in the final file
+//   ImportResult gets NotInFinal []Transaction // of all months
 ```
 
-After an import, kv says "3 stored rows of 2027-01 are not in the final file". At a
-terminal it lists them, with their number, date, amount, and description.
+After an import of a card file, kv says "3 stored rows of 2027-01 are not in the final
+file". At a terminal it lists them, with their number, date, amount, and description.
 
 ## Tasks
 
@@ -82,6 +87,7 @@ terminal it lists them, with their number, date, amount, and description.
     whole, with the line and without a value. Also a negative amount and an empty file.
   - *Detect*: takes both kinds, and no ME file; the ME plugin takes neither.
   - *Once*: every case in design §13, "Card charges before and after they are final".
+  - *Rows added by hand*: `kv matched add` for a card row keeps its payment month.
   - *Weekly*: three files of one month, each with more rows, in every order: the same rows.
   - *After ME*: with a cutover, card rows before it are skipped and ME rows after it too.
     Together in the inbox in every order: the same rows.
@@ -91,7 +97,8 @@ terminal it lists them, with their number, date, amount, and description.
   - *Database from M3*: opens, everything in it stays the same, and a file that it
     imported is still "the same file".
 - [ ] **Task 2: Plugin.** `plugins/smbccard`, with test data and golden files.
-- [ ] **Task 3: Check of final files.** `Statement`, schema v4, and the message.
+- [ ] **Task 3: Payment months.** `Statement`, schema v4, rows compared inside one month,
+  the check of final files, and the message.
 - [ ] **Task 4: Setup guide.** §6 of `docs/setup.md`: the account ref, what to download
   each week, and what to do with rows that are not in the final file.
 - [ ] **Task 5: The real move.** The owner follows the setup guide with the real data: ME

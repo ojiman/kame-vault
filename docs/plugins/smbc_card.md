@@ -66,7 +66,7 @@ EXAMPLE HANAKO,1234-56**-****-****,EXAMPLE CARD
 | 7 | remark, often empty | `Memo`, after the holder |
 
 Every subtotal must be the sum of the purchases since the one before it, and the grand
-total the sum of all.
+total the sum of all. There must be at least one purchase.
 
 ## One account
 
@@ -79,8 +79,9 @@ in the memo.
 
 It refuses the whole file, naming the line but no values, when a line is not one of those
 above, or a "must" in the tables is not true. So it stops at everything that nobody has
-seen yet: refunds (a negative amount), instalments, revolving payments, and a foreign
-purchase in a final file that is written in another way. It never skips or guesses a line.
+seen yet: refunds (a negative amount), instalments, revolving payments, a foreign
+purchase in a final file that is written in another way, and a month without a purchase.
+It never skips or guesses a line.
 
 Not known yet: whether the date, shop, or amount of a purchase changes when the charges
 become final. kv checks this with every final file (design §6.4).
