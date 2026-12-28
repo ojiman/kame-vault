@@ -126,12 +126,21 @@ func TestWhatTheUserSees(t *testing.T) {
 				if len(extra) != 1 {
 					t.Errorf("more than the month and the number:\n%s", text)
 				}
-				// Other days, shops, and amounts: the output is the same, so nothing in it tells them.
+				// Other days, shops, amounts, holders, and cards: the output is the same, so nothing
+				// in it tells them.
+				others := func(f file) file {
+					f.text = strings.NewReplacer(cp932("ご本人"), cp932("ご家族"), "EXAMPLE TARO", "SOMEONE ELSE",
+						"1234-56", "9876-54", "EXAMPLE CARD", "ANOTHER CARD").Replace(f.text)
+					return f
+				}
 				a, b, c := buy{"11-21", "BOOKS", 81}, buy{"11-30", "TRAIN", 92000}, buy{"12-14", "HOTEL", 6543}
-				secret := run(newWorld(t), terminal, early("2027-01", a, b, c), final("2027-01", c), early("2027-02", buy{"12-19", "CAFE", 1}))
+				secret := run(newWorld(t), terminal, others(early("2027-01", a, b, c)), others(final("2027-01", c)), others(early("2027-02", buy{"12-19", "CAFE", 1})))
 				for i := range got {
 					if !slices.Equal(got[i], secret[i]) {
-						t.Errorf("the output depends on what was bought:\n%s\n\n%s", strings.Join(got[i], "\n"), strings.Join(secret[i], "\n"))
+						t.Errorf("the output depends on what is in the file:\n%s\n\n%s", strings.Join(got[i], "\n"), strings.Join(secret[i], "\n"))
+					}
+					if text := strings.Join(got[i], "\n"); regexp.MustCompile("vpass|Example").MatchString(text) { // from kv.json
+						t.Errorf("the output names the account:\n%s", text)
 					}
 				}
 			}
@@ -151,10 +160,10 @@ func (w *world) linesAbout(lines []string, b buy) (n int) {
 	w.database(func(db *sql.DB) error {
 		return db.QueryRow("SELECT id FROM transactions WHERE description = ?", b.shop).Scan(&id)
 	})
-	amount := fmt.Sprintf("%d,%03d", b.yen/1000, b.yen%1000)
+	amount := regexp.MustCompile(fmt.Sprintf(`(^|[^-+\d])-%d,%03d($|[^\d])`, b.yen/1000, b.yen%1000))
 	for _, line := range lines {
-		if strings.Contains(line, "2026-"+b.day) && strings.Contains(line, amount) && strings.Contains(line, b.shop) {
-			rest := strings.NewReplacer("2026-"+b.day, "", amount, "", b.shop, "").Replace(line)
+		if strings.Contains(line, "2026-"+b.day) && amount.MatchString(line) && strings.Contains(line, b.shop) {
+			rest := strings.NewReplacer("2026-"+b.day, "", b.shop, "").Replace(amount.ReplaceAllString(line, " "))
 			if regexp.MustCompile(`\b` + id + `\b`).MatchString(rest) {
 				n++
 			}
