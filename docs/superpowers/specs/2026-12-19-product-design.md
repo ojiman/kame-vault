@@ -166,6 +166,7 @@ type Result struct {
     Holdings     []HoldingList  // everything one account holds on one date; can be empty (6.6)
     Assets       []AssetClassTotal // migration only: totals by asset class
     Coverage     *DateRange     // dates the file covers, if the file says so
+    Statement    *Statement     // cards: the payment month, and if its charges are final (6.4)
     Warnings     []Warning      // rows skipped on purpose, with line numbers
 }
 
@@ -268,7 +269,7 @@ The earlier data model stays, with these changes.
 | `securities`, `holdings` | holdings: list, security, `tax_wrapper`, quantity (fixed scale integer), cost and value in yen. Cash in the account is a line too |
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Where rates come from is decided with the first plugin that needs one; the aim is that nobody types them. |
-| `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts. The archive path follows from the hash and the name |
+| `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts, for cards the payment month and if it is final. The archive path follows from the hash and the name |
 | `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
 | `cutover` | what `kv migrate confirm` stored (6.7): the ME period, the ME period rule, the date, the SHA-256 of the ME file, and if it is locked |
 | `share_runs`, `share_items` | approved share runs (8): run ID, created, state; item ID → original description |
@@ -351,21 +352,35 @@ description is not listed a second time. This is also so when a fixed plugin giv
 other flags: the line is still one purchase, and the report says "different".
 **[Builder]**
 
+**Card charges before and after they are final.** A card company shows the charges of a
+payment month early, and can still change them. kv imports both kinds of file, because
+waiting for the final one would show a charge that the user did not make weeks later.
+**[Decided]**
+
+- The rules above are for both, so a purchase that did not change is stored once.
+- When kv has a final file of a payment month, it looks for stored rows that came from an
+  earlier file of that month and are not in the final one. It counts them after every
+  import of a file of that month, and shows them to a person at a terminal. Such a row was
+  cancelled, or it changed and is now stored twice. The user decides, and can leave it out
+  of totals. kv does not remove it.
+- A row that is in a file of another payment month is not one of them: it only moved.
+- The result does not depend on the order of the files. **[Builder]**
+
 Two cases kv cannot see: **[Builder]**
 
 - Two real, equal purchases on one day, each alone in a different file. Only one
   is stored. The user finds the other one with `kv matched list`.
 - One purchase whose date, amount, or description the company changed between two
-  downloads. Both are stored. The user leaves one out of totals. This is looked at
-  again with the first card plugin (M4).
+  downloads. Both are stored. The user leaves one out of totals. For cards, kv finds it
+  when the charges are final (above).
 
 A plugin gives every row an `ExternalID`, or no row. kv refuses a file that breaks
 this, also compared with the stored rows of the same plugin: kv could not see that
 a row with an ID is the one it stored without. **[Builder]**
 
 **Same file again.** Two files are the same when the plugin, the bytes (SHA-256),
-and what the plugin takes from the file name (`SourcePeriod`, `Coverage`, account
-refs, and the dates of balances and holding lists) are equal. The bytes alone are
+and what the plugin takes from the file name (`SourcePeriod`, `Coverage`, `Statement`,
+account refs, and the dates of balances and holding lists) are equal. The bytes alone are
 not enough: months without transactions are files with only a header, and equal for
 every month, and so are two empty lists of holdings from different days. When the
 same file comes again, kv says so and imports nothing. The user can still read it
@@ -1050,6 +1065,7 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | `mf_me` plugin | quotes, commas and line breaks inside values, empty description, 0 yen, header-only file, IDs of different lengths |
 | Migration | `kv verify` still passes after a row is left out of totals and after a rule marks a transfer; cutover without `kv migrate confirm` refused; cutover before stored ME rows refused, also when only the ME period rule changed; an account that becomes an ME account when it already has rows from a new source; two errors in one period that cancel out in the sum make verify fail; confirmation no longer valid after the cutover label or the file changes; ME and card files in one `--inbox` run give the same result in any order; a file with any row for an ME account is refused as a whole while no cutover is set, and imports fine after the cutover is confirmed; confirmation no longer valid after the ME period rule changes; after a committed import that applied the cutover, a changed cutover is refused; cutover file modified before `cutover_date` refused; ME row outside its ME period stops the import; gap warning when the new source starts after `cutover_date`, repeated until every missing day is covered; not ended by a file that ends before `cutover_date` |
 | Duplicates | same file twice (told, nothing added), also with `--again`; two header-only files for different periods are two files; after `--again`, a matched row is not listed or added twice; a plugin fixed in between, then `--again` adds only the missing rows; overlapping files, in every order and repeated, give the same rows; two equal purchases in one file, and in two files (one stored, the other added with `kv matched add`, once only); a row left out of totals does not come back; a known `ExternalID` with the same and with changed contents, and equal rows without an ID but with other source flags (reported, first one stays, in both orders of the files); same amount in different currencies is not a duplicate; one unreadable row or unknown account stores nothing, and the same file goes in after the fix |
+| Card charges before and after they are final | a purchase in both files is stored once, also when the shop is written in full-width letters in one of them; one that is only in the earlier file is counted, one that is in a file of another month is not; a changed amount (both stored, the old one counted); two equal purchases, one of them cancelled (one counted); two earlier files and a final one, in every order (same rows, same count); without a terminal only the number |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | One value for each account and date | two balances on one day, with the file sorted either way (the last one counts); three files of one day with 1, 2, and 3 rows, where the first and the last have the same balance, in every order (same result); the oldest day of a file, with and without `Coverage`; same number of rows and another balance (stored one stays, reported); a security that is sold is gone from the total; everything sold (empty list, zero); an empty list, a full one, and the same empty file again with a later date in its name (zero at the end); a list with only the taxable holdings after the NISA ones are sold; a file with only a part of the holdings refused; an account with balances gets a holding list, and the other way round (refused); the day before the cutover, the cutover day, a bank file with a transaction and a balance from the day before it (the transaction is skipped, the balance counts from the cutover on), ME without a cutover, a cutover without ME asset history, and no ME at all |
 | Total assets | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value imported later for a past date changes that date and later ones, not earlier ones; an account without a value (not in the total, counted next to it, its name behind the link); a card, a loan, a closed account, and one opened after the date are not in that number; closed account (zero); card charges are shown and do not change the total |
