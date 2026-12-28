@@ -78,44 +78,34 @@ func TestCategories(t *testing.T) {
 // After an import, a person sees which rows are not in the final file. Without a
 // terminal, for example for an AI, there are only the month and the number.
 func TestWhatTheUserSees(t *testing.T) {
+	// run imports three files with kv: before the charges are final, the final file, and
+	// one of the next month. It returns the lines of each output.
+	run := func(w *world, terminal bool, early1, final1, early2 file) (out [3][]string) {
+		for i, f := range []file{early1, final1, early2} {
+			w.putInInbox(f)
+			code, text := w.kv(terminal, "import", "--inbox")
+			if code != 0 {
+				w.t.Fatalf("exit code %d:\n%s", code, text)
+			}
+			out[i] = strings.Split(strings.TrimSpace(text), "\n")
+		}
+		return out
+	}
+	number := regexp.MustCompile(`^2027-01: 2 [a-z ,:]*not in the final file[a-z ,:]*$`)
 	cancelled, other, shop := buy{"12-05", "CANCELLED", 7654}, buy{"12-06", "OTHER", 3210}, buy{"12-07", "SHOP", 500}
+	first, next := early("2027-01", cancelled, other, shop), early("2027-02", buy{"12-28", "MARKET", 700})
 	for _, terminal := range []bool{true, false} {
 		t.Run(fmt.Sprintf("terminal %t", terminal), func(t *testing.T) {
-			// run imports three files with kv: before the charges are final, the final file,
-			// and one of the next month. It returns the lines of each output.
-			run := func(w *world, last file) (out [3][]string) {
-				for i, f := range []file{early("2027-01", cancelled, other, shop), last, early("2027-02", buy{"12-28", "MARKET", 700})} {
-					w.putInInbox(f)
-					code, text := w.kv(terminal, "import", "--inbox")
-					if code != 0 {
-						t.Fatalf("exit code %d:\n%s", code, text)
-					}
-					out[i] = strings.Split(strings.TrimSpace(text), "\n")
-				}
-				return out
-			}
-			w, complete := newWorld(t), newWorld(t)
-			got, want := run(w, final("2027-01", shop)), run(complete, final("2027-01", cancelled, other, shop))
+			w := newWorld(t)
+			got := run(w, terminal, first, final("2027-01", shop), next)
 
-			// The last import does the same in both worlds. So every line that is only in the
-			// output of the first one is about the rows that are not in the final file.
-			extra := slices.DeleteFunc(slices.Clone(got[2]), func(line string) bool { return slices.Contains(want[2], line) })
-			lines := []string{`^2027-01: 2 [a-z ,:]*not in the final file[a-z ,:]*$`}
-			if terminal {
-				for _, row := range []struct{ shop, text string }{{"CANCELLED", "2026-12-05.*-7,654.*CANCELLED"}, {"OTHER", "2026-12-06.*-3,210.*OTHER"}} {
-					var id string
-					w.database(func(db *sql.DB) error {
-						return db.QueryRow("SELECT id FROM transactions WHERE description = ?", row.shop).Scan(&id)
-					})
-					lines = append(lines, `^\s*`+id+`\s.*`+row.text)
-				}
-			}
-			ok := len(extra) == len(lines)
-			for i := 0; ok && i < len(lines); i++ {
-				ok = regexp.MustCompile(lines[i]).MatchString(extra[i])
-			}
-			if !ok {
-				t.Errorf("about the rows that are not in the final file:\n%s\nwant lines like\n%s", strings.Join(extra, "\n"), strings.Join(lines, "\n"))
+			// With a complete final file, the last import does the same. So every line that is
+			// not in its output is about the rows that are not in the final file.
+			complete := run(newWorld(t), terminal, first, final("2027-01", cancelled, other, shop), next)
+			extra := slices.DeleteFunc(slices.Clone(got[2]), func(line string) bool { return slices.Contains(complete[2], line) })
+			text := strings.Join(extra, "\n")
+			if !slices.ContainsFunc(extra, number.MatchString) {
+				t.Errorf("the number of rows is not there:\n%s", text)
 			}
 			// The same lines come with the final file itself, and none before it.
 			for _, line := range extra {
@@ -123,18 +113,54 @@ func TestWhatTheUserSees(t *testing.T) {
 					t.Errorf("%q: not with the final file, or already before it", line)
 				}
 			}
+			if terminal {
+				for _, b := range []buy{cancelled, other} {
+					if n := w.linesAbout(extra, b); n != 1 {
+						t.Errorf("%s: %d lines with its ID, date, amount, and shop, want 1:\n%s", b.shop, n, text)
+					}
+				}
+				if strings.Contains(text, shop.shop) {
+					t.Errorf("a row that is in the final file is shown:\n%s", text)
+				}
+			} else {
+				if len(extra) != 1 {
+					t.Errorf("more than the month and the number:\n%s", text)
+				}
+				// Other days, shops, and amounts: the output is the same, so nothing in it tells them.
+				a, b, c := buy{"11-21", "BOOKS", 81}, buy{"11-30", "TRAIN", 92000}, buy{"12-14", "HOTEL", 6543}
+				secret := run(newWorld(t), terminal, early("2027-01", a, b, c), final("2027-01", c), early("2027-02", buy{"12-19", "CAFE", 1}))
+				for i := range got {
+					if !slices.Equal(got[i], secret[i]) {
+						t.Errorf("the output depends on what was bought:\n%s\n\n%s", strings.Join(got[i], "\n"), strings.Join(secret[i], "\n"))
+					}
+				}
+			}
 			w.putInInbox(early("2027-02", buy{"12-29", "MARKET", 800}))
 			if _, out := w.kv(terminal, "import", "--inbox", "--dry-run"); strings.Contains(out, "final file") {
 				t.Errorf("a dry run has nothing to say about it:\n%s", out)
 			}
-			private := regexp.MustCompile(`CANCELLED|OTHER|SHOP|MARKET|7,?654|3,?210|vpass|Example|TARO|\d[-/.月]\d\d?[-/.月]\d`)
-			for _, out := range got {
-				if text := strings.Join(out, "\n"); !terminal && private.MatchString(text) {
-					t.Errorf("kv says %q without a terminal:\n%s", private.FindString(text), text)
-				}
-			}
 		})
 	}
+}
+
+// linesAbout counts the lines that have the date, the amount, and the shop of a stored
+// purchase, and also its ID.
+func (w *world) linesAbout(lines []string, b buy) (n int) {
+	w.t.Helper()
+	var id string
+	w.database(func(db *sql.DB) error {
+		return db.QueryRow("SELECT id FROM transactions WHERE description = ?", b.shop).Scan(&id)
+	})
+	amount := fmt.Sprintf("%d,%03d", b.yen/1000, b.yen%1000)
+	for _, line := range lines {
+		if strings.Contains(line, "2026-"+b.day) && strings.Contains(line, amount) && strings.Contains(line, b.shop) {
+			rest := strings.NewReplacer("2026-"+b.day, "", amount, "", b.shop, "").Replace(line)
+			if regexp.MustCompile(`\b` + id + `\b`).MatchString(rest) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // A database from before this milestone. Nothing in it changes, and kv still knows which
@@ -147,12 +173,13 @@ func TestDatabaseFromM3(t *testing.T) {
 	w := &world{t: t, dir: t.TempDir()}
 	w.options.Plugins = plugins.All()
 	w.database(func(db *sql.DB) error { _, err := db.Exec(string(dump)); return err })
-	before := w.dump()
+	const newColumns = "%statement%"
+	before := w.dump(newColumns)
 	if len(before["transactions"]) == 0 {
 		t.Fatal("this test needs a database with transactions")
 	}
 	w.open(true)
-	w.sameAs(before)
+	w.sameAs(before, newColumns)
 	for _, f := range []file{october, november} {
 		if r := w.try(f); r.Status != importer.AlreadyImported {
 			t.Errorf("%s: %+v", f.name, r)

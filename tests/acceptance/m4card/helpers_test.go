@@ -205,14 +205,14 @@ func (w *world) load(files ...file) {
 // says about it.
 func (w *world) refuse(f file) string {
 	w.t.Helper()
-	before, missing := w.dump(), w.notInFinal()
+	before, missing := w.dump(""), w.notInFinal()
 	var r importer.FileReport
 	for range 2 {
 		if r = w.try(f); r.Status != importer.Refused {
 			w.t.Errorf("%s was not refused: %+v", f.name, r)
 		}
 	}
-	w.sameAs(before)
+	w.sameAs(before, "")
 	if got := w.notInFinal(); !slices.Equal(got, missing) {
 		w.t.Errorf("not in the final file: %q, before: %q", got, missing)
 	}
@@ -321,14 +321,15 @@ func (w *world) database(f func(db *sql.DB) error) {
 	}
 }
 
-// dump returns the rows of every table, with the columns that were there before M4.
-func (w *world) dump() map[string][]string {
+// dump returns the rows of every table, without the columns whose name is like the
+// pattern of SQL.
+func (w *world) dump(without string) map[string][]string {
 	w.t.Helper()
 	out := map[string][]string{}
 	w.database(func(db *sql.DB) error {
 		tables, err := column(db, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
 		for _, table := range tables {
-			columns, err := column(db, "SELECT name FROM pragma_table_info('"+table+"') WHERE name NOT LIKE '%statement%'")
+			columns, err := column(db, "SELECT name FROM pragma_table_info('"+table+"') WHERE name NOT LIKE '"+without+"'")
 			if err != nil {
 				return err
 			}
@@ -342,9 +343,9 @@ func (w *world) dump() map[string][]string {
 }
 
 // sameAs checks that the tables of an earlier dump did not change.
-func (w *world) sameAs(before map[string][]string) {
+func (w *world) sameAs(before map[string][]string, without string) {
 	w.t.Helper()
-	now := w.dump()
+	now := w.dump(without)
 	for table, rows := range before {
 		if table == "settings" { // which kv.json was used last
 			continue
