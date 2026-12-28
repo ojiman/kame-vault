@@ -78,43 +78,60 @@ func TestCategories(t *testing.T) {
 // After an import, a person sees which rows are not in the final file. Without a
 // terminal, for example for an AI, there are only the month and the number.
 func TestWhatTheUserSees(t *testing.T) {
-	const number = `(?m)^.*2027-01.*\b2 .*final.*$`
-	private := regexp.MustCompile(`CANCELLED|OTHER|7,?654|3,?210|12-0[567]|vpass|Example|TARO`)
+	cancelled, other, shop := buy{"12-05", "CANCELLED", 7654}, buy{"12-06", "OTHER", 3210}, buy{"12-07", "SHOP", 500}
 	for _, terminal := range []bool{true, false} {
 		t.Run(fmt.Sprintf("terminal %t", terminal), func(t *testing.T) {
-			w := newWorld(t)
-			kv := func(args ...string) string {
-				t.Helper()
-				code, out := w.kv(terminal, args...)
-				if code != 0 {
-					t.Errorf("kv %s: exit code %d\n%s", strings.Join(args, " "), code, out)
-				}
-				if !terminal && private.MatchString(out) {
-					t.Errorf("kv %s says %q without a terminal:\n%s", strings.Join(args, " "), private.FindString(out), out)
+			// run imports three files with kv: before the charges are final, the final file,
+			// and one of the next month. It returns the lines of each output.
+			run := func(w *world, last file) (out [3][]string) {
+				for i, f := range []file{early("2027-01", cancelled, other, shop), last, early("2027-02", buy{"12-28", "MARKET", 700})} {
+					w.putInInbox(f)
+					code, text := w.kv(terminal, "import", "--inbox")
+					if code != 0 {
+						t.Fatalf("exit code %d:\n%s", code, text)
+					}
+					out[i] = strings.Split(strings.TrimSpace(text), "\n")
 				}
 				return out
 			}
-			w.putInInbox(early("2027-01", buy{"12-05", "CANCELLED", 7654}, buy{"12-06", "OTHER", 3210}, buy{"12-07", "SHOP", 500}))
-			if out := kv("import", "--inbox"); strings.Contains(out, "final") {
-				t.Errorf("nothing is final yet:\n%s", out)
-			}
-			w.putInInbox(final("2027-01", buy{"12-07", "SHOP", 500}))
-			out := kv("import", "--inbox")
-			again := kv("import", "--inbox", "--dry-run") // changes nothing, and has nothing to say
-			if !regexp.MustCompile(number).MatchString(out) || strings.Contains(again, "final") {
-				t.Errorf("the number of rows is not there, or it is there in a dry run:\n%s\n%s", out, again)
-			}
-			w.putInInbox(early("2027-02", buy{"12-28", "MARKET", 700}))
-			if out = kv("import", "--inbox"); !regexp.MustCompile(number).MatchString(out) {
-				t.Errorf("the number of rows is gone after the next import:\n%s", out)
-			}
-			for _, row := range []string{"2026-12-05.*-7,654.*CANCELLED", "2026-12-06.*-3,210.*OTHER"} {
-				if got := regexp.MustCompile(row).MatchString(out); got != terminal {
-					t.Errorf("%s: shown %t, want %t:\n%s", row, got, terminal, out)
+			w, complete := newWorld(t), newWorld(t)
+			got, want := run(w, final("2027-01", shop)), run(complete, final("2027-01", cancelled, other, shop))
+
+			// The last import does the same in both worlds. So every line that is only in the
+			// output of the first one is about the rows that are not in the final file.
+			extra := slices.DeleteFunc(slices.Clone(got[2]), func(line string) bool { return slices.Contains(want[2], line) })
+			lines := []string{`^2027-01: 2 [a-z ,:]*not in the final file[a-z ,:]*$`}
+			if terminal {
+				for _, row := range []struct{ shop, text string }{{"CANCELLED", "2026-12-05.*-7,654.*CANCELLED"}, {"OTHER", "2026-12-06.*-3,210.*OTHER"}} {
+					var id string
+					w.database(func(db *sql.DB) error {
+						return db.QueryRow("SELECT id FROM transactions WHERE description = ?", row.shop).Scan(&id)
+					})
+					lines = append(lines, `^\s*`+id+`\s.*`+row.text)
 				}
 			}
-			if strings.Contains(out, "SHOP") {
-				t.Errorf("a row that is in the final file is shown:\n%s", out)
+			ok := len(extra) == len(lines)
+			for i := 0; ok && i < len(lines); i++ {
+				ok = regexp.MustCompile(lines[i]).MatchString(extra[i])
+			}
+			if !ok {
+				t.Errorf("about the rows that are not in the final file:\n%s\nwant lines like\n%s", strings.Join(extra, "\n"), strings.Join(lines, "\n"))
+			}
+			// The same lines come with the final file itself, and none before it.
+			for _, line := range extra {
+				if slices.Contains(got[0], line) || !slices.Contains(got[1], line) {
+					t.Errorf("%q: not with the final file, or already before it", line)
+				}
+			}
+			w.putInInbox(early("2027-02", buy{"12-29", "MARKET", 800}))
+			if _, out := w.kv(terminal, "import", "--inbox", "--dry-run"); strings.Contains(out, "final file") {
+				t.Errorf("a dry run has nothing to say about it:\n%s", out)
+			}
+			private := regexp.MustCompile(`CANCELLED|OTHER|SHOP|MARKET|7,?654|3,?210|vpass|Example|TARO|\d[-/.月]\d\d?[-/.月]\d`)
+			for _, out := range got {
+				if text := strings.Join(out, "\n"); !terminal && private.MatchString(text) {
+					t.Errorf("kv says %q without a terminal:\n%s", private.FindString(text), text)
+				}
 			}
 		})
 	}
@@ -131,15 +148,11 @@ func TestDatabaseFromM3(t *testing.T) {
 	w.options.Plugins = plugins.All()
 	w.database(func(db *sql.DB) error { _, err := db.Exec(string(dump)); return err })
 	before := w.dump()
-	w.open(true)
-	for table, rows := range before {
-		if table == "settings" { // which kv.json was used last
-			continue
-		}
-		if got := w.dump()[table]; !slices.Equal(got, rows) {
-			t.Errorf("the table %s changed:\n  %s\nbefore:\n  %s", table, strings.Join(got, "\n  "), strings.Join(rows, "\n  "))
-		}
+	if len(before["transactions"]) == 0 {
+		t.Fatal("this test needs a database with transactions")
 	}
+	w.open(true)
+	w.sameAs(before)
 	for _, f := range []file{october, november} {
 		if r := w.try(f); r.Status != importer.AlreadyImported {
 			t.Errorf("%s: %+v", f.name, r)
@@ -148,45 +161,4 @@ func TestDatabaseFromM3(t *testing.T) {
 	w.load(unfinished, december, january)
 	w.want(moved...)
 	w.wantNotInFinal()
-}
-
-// dump returns the rows of every table, with the columns that were there before M4.
-func (w *world) dump() map[string][]string {
-	w.t.Helper()
-	out := map[string][]string{}
-	w.database(func(db *sql.DB) error {
-		tables, err := column(db, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-		for _, table := range tables {
-			columns, err := column(db, "SELECT name FROM pragma_table_info('"+table+"') WHERE name NOT LIKE '%statement%'")
-			if err != nil {
-				return err
-			}
-			if out[table], err = column(db, "SELECT json_array("+strings.Join(columns, ", ")+") FROM "+table+" ORDER BY 1"); err != nil {
-				return err
-			}
-		}
-		return err
-	})
-	if len(out["transactions"]) == 0 {
-		w.t.Fatal("this test needs a database with transactions")
-	}
-	return out
-}
-
-// column returns the only column of a query.
-func column(db *sql.DB, query string) ([]string, error) {
-	rows, err := db.Query(query)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }

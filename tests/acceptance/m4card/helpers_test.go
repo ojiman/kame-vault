@@ -200,18 +200,19 @@ func (w *world) load(files ...file) {
 	}
 }
 
-// refuse imports a file that kv must not take, and checks that nothing changed. It
-// returns everything that kv says about it.
+// refuse imports a file that kv must not take, and checks that nothing changed: the file
+// is not known after that, so a second try is refused too. It returns everything that kv
+// says about it.
 func (w *world) refuse(f file) string {
 	w.t.Helper()
-	before, missing := w.rows(), w.notInFinal()
-	r := w.try(f)
-	if r.Status != importer.Refused {
-		w.t.Errorf("%s was taken: %+v", f.name, r)
+	before, missing := w.dump(), w.notInFinal()
+	var r importer.FileReport
+	for range 2 {
+		if r = w.try(f); r.Status != importer.Refused {
+			w.t.Errorf("%s was not refused: %+v", f.name, r)
+		}
 	}
-	if got := w.rows(); !slices.Equal(got, before) {
-		w.t.Errorf("rows changed:\n  %s\nbefore:\n  %s", strings.Join(got, "\n  "), strings.Join(before, "\n  "))
-	}
+	w.sameAs(before)
 	if got := w.notInFinal(); !slices.Equal(got, missing) {
 		w.t.Errorf("not in the final file: %q, before: %q", got, missing)
 	}
@@ -318,6 +319,58 @@ func (w *world) database(f func(db *sql.DB) error) {
 	if err := errors.Join(f(db), db.Close()); err != nil {
 		w.t.Fatal(err)
 	}
+}
+
+// dump returns the rows of every table, with the columns that were there before M4.
+func (w *world) dump() map[string][]string {
+	w.t.Helper()
+	out := map[string][]string{}
+	w.database(func(db *sql.DB) error {
+		tables, err := column(db, "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+		for _, table := range tables {
+			columns, err := column(db, "SELECT name FROM pragma_table_info('"+table+"') WHERE name NOT LIKE '%statement%'")
+			if err != nil {
+				return err
+			}
+			if out[table], err = column(db, "SELECT json_array("+strings.Join(columns, ", ")+") FROM "+table+" ORDER BY 1"); err != nil {
+				return err
+			}
+		}
+		return err
+	})
+	return out
+}
+
+// sameAs checks that the tables of an earlier dump did not change.
+func (w *world) sameAs(before map[string][]string) {
+	w.t.Helper()
+	now := w.dump()
+	for table, rows := range before {
+		if table == "settings" { // which kv.json was used last
+			continue
+		}
+		if got := now[table]; !slices.Equal(got, rows) {
+			w.t.Errorf("the table %s changed:\n  %s\nbefore:\n  %s", table, strings.Join(got, "\n  "), strings.Join(rows, "\n  "))
+		}
+	}
+}
+
+// column returns the only column of a query.
+func column(db *sql.DB, query string) ([]string, error) {
+	rows, err := db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
 }
 
 // kv runs a command, at a terminal or without one.

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ojiman/kame-vault/internal/importer"
+	"github.com/ojiman/kame-vault/internal/store"
 	"github.com/ojiman/kame-vault/pluginkit"
 	"github.com/ojiman/kame-vault/plugins/smbccard"
 )
@@ -158,13 +159,19 @@ func TestSecondFinalFile(t *testing.T) {
 	w.wantNotInFinal()
 }
 
-// broken is the plugin with a mistake: it does not see purchases at NEW SHOP.
+// broken is the plugin with a mistake: it does not see purchases at NEW SHOP, and reads
+// 510 yen as 500.
 type broken struct{ pluginkit.Plugin }
 
 func (b broken) Parse(r io.Reader, name string) (*pluginkit.Result, error) {
 	res, err := b.Plugin.Parse(r, name)
 	if err == nil {
 		res.Transactions = slices.DeleteFunc(res.Transactions, func(t pluginkit.Transaction) bool { return t.Description == "NEW SHOP" })
+		for i := range res.Transactions {
+			if a := &res.Transactions[i].Amount; a.Minor == -510 {
+				a.Minor = -500
+			}
+		}
 	}
 	return res, err
 }
@@ -192,6 +199,17 @@ func TestAgainAfterPluginFix(t *testing.T) {
 	w.options.Plugins, w.options.Again = fixed, true
 	w.refuse(complete)
 	w.want("2027-01: 12-05 SHOP -500")
+
+	// The old amount is still stored, but it is not in the new list.
+	w = newWorld(t)
+	w.options.Plugins = old
+	wrong := final("2027-01", buy{"12-05", "SHOP", 510})
+	w.load(wrong)
+	w.want("2027-01: 12-05 SHOP -500")
+	w.options.Plugins, w.options.Again = fixed, true
+	w.load(wrong)
+	w.want("2027-01: 12-05 SHOP -500", "2027-01: 12-05 SHOP -510")
+	w.wantNotInFinal("2027-01: 12-05 SHOP -500")
 }
 
 // kv matched looks at one payment month only.
@@ -203,19 +221,25 @@ func TestMatchedRows(t *testing.T) {
 	}
 	w := newWorld(t)
 	w.load(early("2026-12", shop), early("2027-01", shop), december, january)
-	matched, err := w.store.Matched()
-	if err != nil {
-		t.Fatal(err)
+	// matched returns the only row that was matched in the final file of a month.
+	matched := func(name string) store.MatchedRow {
+		t.Helper()
+		rows, err := w.store.Matched()
+		rows = slices.DeleteFunc(rows, func(m store.MatchedRow) bool { return m.File != name })
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("matched rows of %s: %+v, %v", name, rows, err)
+		}
+		return rows[0]
 	}
-	if len(matched) != 2 || matched[0].Stored != 1 || matched[1].Stored != 1 {
-		t.Fatalf("matched rows: %+v, want one for each month, with 1 stored", matched)
+	if a, b := matched(december.name).Stored, matched(january.name).Stored; a != 1 || b != 1 {
+		t.Errorf("stored: %d in December, %d in January, want 1 and 1", a, b)
 	}
-	if err := w.store.AddMatched(matched[1].Batch, matched[1].Line); err != nil {
-		t.Fatal(err)
+	if m := matched(january.name); w.store.AddMatched(m.Batch, m.Line) != nil {
+		t.Fatal("the row of January cannot be added")
 	}
 	w.want("2026-12: 12-05 SHOP -500", "2027-01: 12-05 SHOP -500", "2027-01: 12-05 SHOP -500")
-	if matched, err = w.store.Matched(); err != nil || matched[0].Stored != 1 || matched[1].Stored != 2 {
-		t.Errorf("matched rows after adding one: %+v, %v", matched, err)
+	if a, b := matched(december.name).Stored, matched(january.name).Stored; a != 1 || b != 2 {
+		t.Errorf("stored after adding one: %d in December, %d in January, want 1 and 2", a, b)
 	}
 }
 

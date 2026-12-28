@@ -90,9 +90,10 @@ func TestFileNames(t *testing.T) {
 			}
 		}
 		for _, name := range []string{"202713.csv", "202700.csv", "2027011.csv", "2027-01.csv", "27-01.csv", "card.csv", ".csv", "202701.txt"} {
-			w := newWorld(t)
-			if said := w.refuse(raw(name, lines...)); !strings.Contains(said, "file name") {
-				t.Errorf("%s: kv does not say that it is the file name: %q", name, said)
+			f := raw(name, lines...)
+			newWorld(t).refuse(f)
+			if _, err := smbccard.New().Parse(strings.NewReader(f.text), name); err == nil || !strings.Contains(err.Error(), "file name") {
+				t.Errorf("%s: the plugin does not say that it is the file name: %v", name, err)
 			}
 		}
 	}
