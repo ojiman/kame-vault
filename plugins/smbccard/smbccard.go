@@ -146,7 +146,8 @@ func final(lines [][]string) ([]pluginkit.Transaction, error) {
 		fail := func(problem string) error { return fmt.Errorf("line %d: %s", i+1, problem) }
 		sum := len(f) >= subtotalFields && strings.Join(f[:5], "") == ""
 		switch {
-		case len(f) == headingFields && f[0] != "" && cardNumber.MatchString(f[1]) && f[2] != "":
+		case len(f) == headingFields && strings.TrimSpace(f[0]) != "" &&
+			cardNumber.MatchString(f[1]) && strings.TrimSpace(f[2]) != "":
 			holder, open = f[0], true
 		case len(f) == purchaseFields && !sum:
 			switch {

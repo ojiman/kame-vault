@@ -231,8 +231,9 @@ Add an account ref for it, to the **same** account as in ME:
 All cards of one Vpass login are one account, because the files cannot tell them apart. If
 ME had an account for each card, they need the same `account` before the ME files are
 imported (section 2). If they are already imported as different accounts, start again with
-an empty data folder and a copy of `kv.json`; only what you set with `kv categorize` has to
-be set again.
+an empty data folder and a copy of `kv.json`, and follow section 3 again. What you did by
+hand is not in the files, so do that again too: `kv migrate confirm`, `kv categorize`, and
+`kv matched add`.
 
 **The first time**, import the file of every payment month that has a purchase on or after
 the cutover date. Rows before that date are skipped, because ME has them. If days are

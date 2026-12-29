@@ -27,6 +27,8 @@ func TestParse(t *testing.T) {
 		{"final", finalFile, "", "", ""},
 		{"final: no holder", finalFile, "EXAMPLE TARO", "", "line 1"},
 		{"final: no name of the card", finalFile, "EXAMPLE CARD", "", "line 1"},
+		{"final: only a space as the holder", finalFile, "EXAMPLE TARO", " ", "line 1"},
+		{"final: only a wide space as the card", finalFile, "EXAMPLE CARD", "　", "line 1"},
 		{"final: one amount with a zero in front", finalFile, "E,1234", "E,01234", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
