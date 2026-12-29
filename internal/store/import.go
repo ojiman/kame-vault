@@ -95,6 +95,9 @@ func (s *Store) Import(f ImportFile, beforeCommit func() error) (ImportResult, e
 		if err != nil {
 			return err
 		}
+		if err := takeFinalList(tx, f, keep); err != nil {
+			return err
+		}
 		if res, err = s.insertFile(tx, f, rows, keep); err != nil {
 			return err
 		}
@@ -132,6 +135,9 @@ func fileKey(f ImportFile) string {
 	parts := []string{f.PluginID, f.SHA256, "", ""}
 	if p := f.Result.SourcePeriod; p != nil {
 		parts[2] = p.String()
+	}
+	if s := f.Result.Statement; s != nil { // files from before this existed keep their key
+		parts[2] += fmt.Sprintf(" statement %s %t", s.Month, s.Final)
 	}
 	if c := f.Result.Coverage; c != nil {
 		parts[3] = c.From.String() + " " + c.To.String()
@@ -304,7 +310,8 @@ func (s *Store) insertFile(tx *sql.Tx, f ImportFile, rows, keep []row) (ImportRe
 		seen[r.ExternalID] = true
 	}
 	for identity, group := range noID {
-		stored, err := storedRows(tx, "identity_key = ? AND external_id IS NULL", identity)
+		stored, err := storedRows(tx, "identity_key = ? AND external_id IS NULL AND statement_month IS ?",
+			identity, statementMonth(f))
 		if err != nil {
 			return res, err
 		}
@@ -447,9 +454,10 @@ type knownLine struct {
 func knownLines(tx *sql.Tx, f ImportFile) (map[knownLine]bool, error) {
 	known := map[knownLine]bool{}
 	rows, err := tx.Query(`
-		WITH earlier AS (SELECT id FROM import_batches WHERE plugin_id = ? AND file_sha256 = ?)
+		WITH earlier AS (SELECT id FROM import_batches WHERE plugin_id = ? AND file_sha256 = ?
+			AND statement_month IS ?)
 		SELECT source_line, identity_key FROM transactions WHERE import_batch_id IN earlier
-		UNION SELECT line, identity_key FROM matched_rows WHERE batch_id IN earlier`, f.PluginID, f.SHA256)
+		UNION SELECT line, identity_key FROM matched_rows WHERE batch_id IN earlier`, f.PluginID, f.SHA256, statementMonth(f))
 	_, err = collect(rows, err, func(rows *sql.Rows) (k knownLine, err error) {
 		err = rows.Scan(&k.line, &k.identity)
 		known[k] = true
@@ -464,10 +472,16 @@ func insertBatch(tx *sql.Tx, f ImportFile, sourcePeriod sql.NullString, res Impo
 		from = sql.NullString{String: c.From.String(), Valid: true}
 		to = sql.NullString{String: c.To.String(), Valid: true}
 	}
+	var final *bool
+	if s := f.Result.Statement; s != nil {
+		final = &s.Final
+	}
 	r, err := tx.Exec(`INSERT INTO import_batches (plugin_id, file_name, file_sha256, file_key, file_time,
-			source_period, coverage_from, coverage_to, imported_at, inserted, already_stored, different, skipped)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		f.PluginID, f.Name, f.SHA256, fileKey(f), timeText(f.Time), sourcePeriod, from, to, timeText(time.Now()),
+			source_period, coverage_from, coverage_to, statement_month, statement_final, imported_at,
+			inserted, already_stored, different, skipped)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		f.PluginID, f.Name, f.SHA256, fileKey(f), timeText(f.Time), sourcePeriod, from, to,
+		statementMonth(f), final, timeText(time.Now()),
 		res.Inserted, res.AlreadyStored, res.Different, res.Skipped)
 	if err != nil {
 		return 0, fmt.Errorf("database: %w", err)
@@ -491,11 +505,12 @@ func (s *Store) insertTransaction(tx *sql.Tx, plugin string, batch int64, source
 	inTotals := r.Hints.IncludeInTotals == nil || *r.Hints.IncludeInTotals
 	_, err = tx.Exec(`INSERT INTO transactions (account_id, date, amount, currency, amount_jpy, description, memo,
 			source_category, is_transfer, include_in_totals, source_is_transfer, source_in_totals, period,
-			source_period, plugin_id, external_id, identity_key, import_batch_id, source_line, shop)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?)`,
+			source_period, plugin_id, external_id, identity_key, import_batch_id, source_line, shop, statement_month)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, id, ?, ?, statement_month
+		FROM import_batches WHERE id = ?`,
 		r.account, r.Date.String(), r.Amount.Minor, r.Amount.Currency, yen, r.Description, r.Memo,
 		r.Hints.Category, transfer, inTotals, r.Hints.IsTransfer, r.Hints.IncludeInTotals, p.String(),
-		sourcePeriod, plugin, r.ExternalID, r.identity, batch, r.Line, normalize(r.Description))
+		sourcePeriod, plugin, r.ExternalID, r.identity, r.Line, normalize(r.Description), batch)
 	if err != nil {
 		return false, fmt.Errorf("database: %w", err)
 	}

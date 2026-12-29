@@ -66,15 +66,16 @@ type Statement struct {
 // internal/store, schema v4:
 //   import_batches and transactions get statement_month; import_batches gets statement_final
 //   final_rows: plugin, month, identity key, how often it is in the final file
-//   ImportResult gets NotInFinal []Transaction // of all months
+//   final_statements: which file the final list of a month was made from
+func (s *Store) NotInFinal() ([]Transaction, error) // of all months
 ```
 
-After an import of a card file, kv says "3 stored rows of 2027-01 are not in the final
-file". At a terminal it lists them, with their number, date, amount, and description.
+After an import, kv says "2027-01: 3 stored card rows are not in the final file". At a
+terminal it lists them, with their number, date, amount, and description.
 
 ## Tasks
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m4card/`. Owner review,
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m4card/`. Owner review,
   then lock. The tests, one line each:
   - *Both kinds*: a made-up file of each kind gives the right rows: date, yen amount as
     money out, shop, memo, payment month, final or not. Dates with one and two digits.
@@ -100,10 +101,10 @@ file". At a terminal it lists them, with their number, date, amount, and descrip
   - *Without a terminal*: only numbers.
   - *Database from M3*: opens, everything in it stays the same, and a file that it
     imported is still "the same file".
-- [ ] **Task 2: Plugin.** `plugins/smbccard`, with test data and golden files.
-- [ ] **Task 3: Payment months.** `Statement`, schema v4, rows compared inside one month,
+- [x] **Task 2: Plugin.** `plugins/smbccard`, with test data and golden files.
+- [x] **Task 3: Payment months.** `Statement`, schema v4, rows compared inside one month,
   the check of final files, and the message.
-- [ ] **Task 4: Setup guide.** §6 of `docs/setup.md`: the account ref, what to download
+- [x] **Task 4: Setup guide.** §6 of `docs/setup.md`: the account ref, what to download
   each week, and what to do with rows that are not in the final file.
 - [ ] **Task 5: The real move.** The owner follows the setup guide with the real data: ME
   files up to the last complete period, then the card files after it. First in a copy.

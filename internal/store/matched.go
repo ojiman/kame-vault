@@ -26,7 +26,8 @@ type MatchedRow struct {
 func (s *Store) Matched() ([]MatchedRow, error) {
 	rows, err := s.db.Query(`SELECT m.batch_id, m.line, b.file_name, m.account_id, m.date, m.amount, m.currency,
 			m.description, m.added_at IS NOT NULL,
-			(SELECT count(*) FROM transactions t WHERE t.identity_key = m.identity_key AND t.external_id IS NULL)
+			(SELECT count(*) FROM transactions t WHERE t.identity_key = m.identity_key AND t.external_id IS NULL
+				AND t.statement_month IS b.statement_month)
 		FROM matched_rows m JOIN import_batches b ON b.id = m.batch_id ORDER BY m.batch_id, m.line`)
 	return collect(rows, err, func(rows *sql.Rows) (m MatchedRow, err error) {
 		var date string

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -177,7 +178,9 @@ func runImport(args []string, env Env) error {
 		refused = refused || r.Status == importer.Refused
 	}
 	if err == nil && !o.DryRun {
-		err = printUncategorized(env.Stdout, s)
+		if err = printNotInFinal(env.Stdout, s, env.Terminal); err == nil {
+			err = printUncategorized(env.Stdout, s)
+		}
 	}
 	switch {
 	case err != nil:
@@ -187,6 +190,37 @@ func runImport(args []string, env Env) error {
 	case len(reports) == 0:
 		fmt.Fprintln(env.Stdout, "The inbox is empty.")
 	}
+	return nil
+}
+
+// printNotInFinal says for each payment month how many card rows are not in its final
+// file. Only a person sees which ones.
+func printNotInFinal(w io.Writer, s *store.Store, person bool) error {
+	txs, err := s.NotInFinal()
+	for len(txs) > 0 && err == nil {
+		month := txs[0].StatementMonth
+		n := slices.IndexFunc(txs, func(t store.Transaction) bool { return t.StatementMonth != month })
+		if n < 0 {
+			n = len(txs)
+		}
+		fmt.Fprintf(w, "%s: %d stored card rows are not in the final file: cancelled, moved to another month, or changed\n", month, n)
+		for _, t := range txs[:n] {
+			if person && err == nil {
+				err = printRow(w, t, "")
+			}
+		}
+		txs = txs[n:]
+	}
+	return err
+}
+
+// printRow shows a row to a person, with its number first.
+func printRow(w io.Writer, t store.Transaction, after string) error {
+	amount, err := formatMoney(t.Amount)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "%6d  %s  %s  %s  [%s]%s\n", t.ID, t.Date, amount, clean(t.Description), clean(t.Account), after)
 	return nil
 }
 
@@ -363,16 +397,13 @@ func review(all bool, env Env) error {
 		shown = shown[:min(len(shown), reviewLines)]
 	}
 	for _, g := range shown {
-		amount, err := formatMoney(g.Newest.Amount)
-		if err != nil {
-			return err
-		}
 		count := ""
 		if g.Rows > 1 {
 			count = fmt.Sprintf("  (%d rows)", g.Rows)
 		}
-		fmt.Fprintf(env.Stdout, "%6d  %s  %s  %s  [%s]%s\n",
-			g.Newest.ID, g.Newest.Date, amount, clean(g.Newest.Description), clean(g.Newest.Account), count)
+		if err := printRow(env.Stdout, g.Newest, count); err != nil {
+			return err
+		}
 	}
 	if n := len(r.Groups) - len(shown); n > 0 {
 		fmt.Fprintf(env.Stdout, "and %d more; kv review --all shows them\n", n)

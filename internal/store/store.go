@@ -43,6 +43,7 @@ type Transaction struct {
 
 	SourceCategory string
 	SourcePeriod   string // the period label from the source, for ME rows only
+	StatementMonth string // the payment month, for card rows only
 	PluginID       string
 	ExternalID     string
 	Batch          int64
@@ -184,13 +185,13 @@ func transactions(db querier, where string, args ...any) ([]Transaction, error) 
 	rows, err := db.Query(`SELECT id, account_id, date, amount, currency, amount_jpy,
 		description, memo, period, is_transfer, include_in_totals, source_is_transfer,
 		source_in_totals, source_category, coalesce(source_period, ''), plugin_id, coalesce(external_id, ''),
-		import_batch_id, source_line, coalesce(category, ''), coalesce(category_by, '') FROM transactions `+where+` ORDER BY id`, args...)
+		import_batch_id, source_line, coalesce(category, ''), coalesce(category_by, ''), coalesce(statement_month, '') FROM transactions `+where+` ORDER BY id`, args...)
 	return collect(rows, err, func(rows *sql.Rows) (t Transaction, err error) {
 		var date, period string
 		err = rows.Scan(&t.ID, &t.Account, &date, &t.Amount.Minor, &t.Amount.Currency, &t.AmountJPY,
 			&t.Description, &t.Memo, &period, &t.IsTransfer, &t.IncludeInTotals, &t.SourceIsTransfer,
 			&t.SourceInTotals, &t.SourceCategory, &t.SourcePeriod, &t.PluginID, &t.ExternalID, &t.Batch, &t.Line,
-			&t.Category, &t.CategoryBy)
+			&t.Category, &t.CategoryBy, &t.StatementMonth)
 		if err != nil {
 			return t, err
 		}

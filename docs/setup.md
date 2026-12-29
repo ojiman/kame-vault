@@ -70,7 +70,20 @@ Write `$KV_DATA_DIR/kv.json`:
 | `source_categories` | where the categories of ME go (section 4). You can add it later |
 | `period` | when your month starts in kame-vault |
 | `migration.me_period` | when your month started **in ME**. `shift` is for a start on a weekend or holiday: `none`, `previous_business_day`, or `next_business_day` |
-| `migration.cutover` | the last ME month that you want to use. It must be over |
+| `migration.cutover` | the last ME month that you want to use. Not the newest one: see below |
+
+**Which ME accounts belong together** has to be right before the first import: after that,
+an account ref that was used cannot get another account. Some plugins see several cards as
+one account. For `smbc_card`, that is all cards of one Vpass login. If ME had an account for
+each of them, give all of them the same `account` here.
+
+**Do not take the newest ME month as the cutover.** Some purchases, for example motorway
+tolls, reach the card company weeks later. If ME did not have them yet when you exported
+it, they are lost: kv skips them in the card file, because they are from before the
+cutover, and it cannot notice that. So take a month that ended at least a month before ME
+got its last data, and export that month from ME only then. This makes it unlikely, but not
+impossible: a purchase can arrive even later. The example is right for ME data up to the
+end of December 2026 or later.
 
 With this example, ME counts up to 24 November 2026, and the files from your bank
 and card count from 25 November.
@@ -210,9 +223,44 @@ your real data too.
 
 ## 6. After the move
 
-This step needs a plugin for your bank or card. There is none in this version yet.
+From the cutover on, purchases come from the files of your bank and card. kv has a plugin
+for one card company so far:
 
-Add an account ref for each new source, for example a card plugin, to the **same**
-account. Rows before the cutover are skipped, because ME has them. If days are
-missing between ME and your first file, every import says so until you import a file
-that has them.
+| Plugin | Files | `ref` |
+|---|---|---|
+| `smbc_card` | 三井住友カード: the CSV files of Vpass, one for each payment month ([format](plugins/smbc_card.md)) | `vpass` |
+
+Add an account ref for it, to the **same** account as in ME:
+
+```json
+{"plugin": "smbc_card", "ref": "vpass", "account": "card"}
+```
+
+All cards of one Vpass login are one account, because the files cannot tell them apart. If
+ME had an account for each card, they need the same `account` before the ME files are
+imported (section 2). If they are already imported as different accounts, start again with
+an empty data folder and a copy of `kv.json`, and follow section 3 again. What you did by
+hand is not in the files, so do that again too: `kv migrate confirm`, `kv categorize`, and
+`kv matched add`.
+
+**The first time**, import the file of every payment month that has a purchase on or after
+the cutover date. Rows before that date are skipped, because they should come from ME
+(section 2 says which ones can be missing there). If days are
+missing between ME and your first file, every import says so until you import a file that
+has them.
+
+**Each week:**
+
+1. Download the payment months that are not final yet, and each month once more when it is
+   final. Keep the names (`202701.csv`, also `202701 (1).csv`): the payment month is only
+   there.
+2. Put them in the inbox, and run `kv import --inbox`. The order does not matter, and a
+   purchase that is in more than one file of a month is stored once.
+
+When the file of a month is final, kv compares it with what it stored before:
+
+| Message | What it means |
+|---|---|
+| … stored card rows are not in the final file | They were cancelled, they moved to another payment month, or their amount changed. In the last two cases the purchase is now stored twice. kv lists them and removes nothing. Leaving a row out of totals comes with the page for transactions (M5); until then kv repeats this with every import |
+| kv already has a final file for …, and its rows are not the same | A payment month has one final list. Download the file again, and look if it is for the right month |
+| line …: … | The file has something that the plugin does not know, for example a refund or instalments. Nothing of the file is stored. Please open an issue, without anything from the file |

@@ -1,58 +1,11 @@
 package mfme
 
 import (
-	"bytes"
-	"encoding/json"
-	"flag"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/text/encoding/japanese"
 )
-
-var update = flag.Bool("update", false, "rewrite the .golden files")
-
-func TestGolden(t *testing.T) {
-	files, err := filepath.Glob("testdata/*.csv")
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no testdata: %v", err)
-	}
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !New().Detect(filepath.Base(file), data) {
-			t.Errorf("%s: not detected", file)
-		}
-		r, err := New().Parse(bytes.NewReader(data), filepath.Base(file))
-		if err != nil {
-			t.Errorf("%s: %v", file, err)
-			continue
-		}
-		got, err := json.MarshalIndent(r, "", "  ")
-		if err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, '\n')
-		golden := strings.TrimSuffix(file, ".csv") + ".golden"
-		if *update {
-			if err := os.WriteFile(golden, got, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		want, err := os.ReadFile(golden)
-		if err != nil {
-			t.Error(err)
-			continue
-		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("%s: result differs from %s:\n%s", file, golden, got)
-		}
-	}
-}
 
 // Anything the plugin does not understand stops the import. The error names
 // the line but never repeats a value: errors may be shown to an AI.
@@ -93,20 +46,6 @@ func TestRefuses(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-type brokenReader struct{}
-
-func (brokenReader) Read([]byte) (int, error) {
-	return 0, &os.PathError{Op: "read", Path: "/private/EXAMPLE-PRIVATE.csv", Err: os.ErrPermission}
-}
-
-// A failed read must not carry the path of the user's file.
-func TestReadErrorHidesPath(t *testing.T) {
-	_, err := New().Parse(brokenReader{}, "mf_cf_2099-01.csv")
-	if err == nil || strings.Contains(err.Error(), "PRIVATE") {
-		t.Errorf("error = %v, want one without the path", err)
 	}
 }
 

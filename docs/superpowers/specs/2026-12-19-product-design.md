@@ -270,6 +270,7 @@ The earlier data model stays, with these changes.
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Where rates come from is decided with the first plugin that needs one; the aim is that nobody types them. |
 | `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts, for cards the payment month and if it is final. The archive path follows from the hash and the name |
+| `final_statements` | the payment months that have a final file (6.4): plugin, month, and the SHA-256 of the file that the list was made from |
 | `final_rows` | how often each `identity_key` is in the final file of a payment month (6.4) |
 | `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
 | `cutover` | what `kv migrate confirm` stored (6.7): the ME period, the ME period rule, the date, the SHA-256 of the ME file, and if it is locked |
@@ -366,12 +367,12 @@ waiting for the final one would show a charge that the user did not make weeks l
   stored. **[Builder]**
 - **A final file is the check of its month.** kv keeps how often each row is in the
   final file (`final_rows`). For each month with a final file, stored rows that are in
-  totals and are more than that are "not in the final file". After every import of a
-  card file, kv counts them for all months, and lists them to a person at a terminal.
-  Such a row was cancelled, it moved to another month, or it changed; in the last two
-  cases the purchase is now stored twice. The user decides, and can leave the row out of
-  totals. kv does not remove it. Rows that the user added with `kv matched add` are not
-  counted. **[Builder]**
+  totals and are more than that are "not in the final file". After every import, kv
+  counts them for all months, and lists them to a person at a terminal. Such a row was
+  cancelled, it moved to another month, or it changed; in the last two cases the
+  purchase is now stored twice. The user decides, and can leave the row out of totals.
+  kv does not remove it. Rows that the user added with `kv matched add` are not counted.
+  **[Builder]**
 - **A month has one final list.** A final file with other rows than the one imported before
   is refused: both cannot be right, and with both stored, the check would find nothing.
   This is the one case where the order of card files matters. The same rows in another
@@ -607,6 +608,13 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   - as a safety net, if the cutover file's modification time is before
     `cutover_date` (in Japanese time), kv refuses to confirm it (the file was
     certainly exported too early), and an import with such a file in the inbox stops. A later time is not proof, because copying a file changes it.
+- **Purchases that arrive late.** Some purchases reach the card company weeks after the
+  day of use. If they are from before `cutover_date` and ME did not have them yet when it
+  was exported, they are in no source: the cutover skips the row in the card file. kv
+  cannot see this, because it does not compare sources. The longer the period of the
+  cutover is over when ME gets its last data and is exported, the fewer purchases are
+  lost. The setup guide advises at least a month. That lowers the risk; it does not
+  remove it.
 - **No gap on the new side.** For each account with ME history, the import
   report warns when the new source's first row (or the plugin's `Coverage`
   start) is after `cutover_date`, so the user can download an earlier file. It

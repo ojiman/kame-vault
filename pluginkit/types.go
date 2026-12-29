@@ -126,6 +126,12 @@ type Warning struct {
 // DateRange is an inclusive range of dates.
 type DateRange struct{ From, To Date }
 
+// Statement says which charges are in a card file (design §6.4).
+type Statement struct {
+	Month Period // the payment month
+	Final bool   // the charges cannot change any more
+}
+
 // Result is everything a plugin read from one file.
 // Balances and Holdings (design §5.2) are added when a plugin needs them.
 type Result struct {
@@ -133,6 +139,7 @@ type Result struct {
 	Assets       []AssetClassTotal
 	SourcePeriod *Period
 	Coverage     *DateRange
+	Statement    *Statement // cards only
 	Warnings     []Warning
 }
 
