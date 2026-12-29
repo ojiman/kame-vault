@@ -70,12 +70,18 @@ Write `$KV_DATA_DIR/kv.json`:
 | `source_categories` | where the categories of ME go (section 4). You can add it later |
 | `period` | when your month starts in kame-vault |
 | `migration.me_period` | when your month started **in ME**. `shift` is for a start on a weekend or holiday: `none`, `previous_business_day`, or `next_business_day` |
-| `migration.cutover` | the last ME month that you want to use. It must be over |
+| `migration.cutover` | the last ME month that you want to use. Not the newest one: see below |
 
 **Which ME accounts belong together** has to be right before the first import: after that,
 an account ref that was used cannot get another account. Some plugins see several cards as
 one account. For `smbc_card`, that is all cards of one Vpass login. If ME had an account for
 each of them, give all of them the same `account` here.
+
+**Do not take the newest ME month as the cutover.** Some purchases, for example motorway
+tolls, reach the card company weeks later. If ME did not have them yet when you exported
+it, they are lost: kv skips them in the card file, because they are from before the
+cutover, and it cannot notice that. Take a month that ended at least a month before ME got
+its last data. The example is right for ME data up to the end of December 2026 or later.
 
 With this example, ME counts up to 24 November 2026, and the files from your bank
 and card count from 25 November.
