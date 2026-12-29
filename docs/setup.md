@@ -210,9 +210,39 @@ your real data too.
 
 ## 6. After the move
 
-This step needs a plugin for your bank or card. There is none in this version yet.
+From the cutover on, purchases come from the files of your bank and card. kv has a plugin
+for one card company so far:
 
-Add an account ref for each new source, for example a card plugin, to the **same**
-account. Rows before the cutover are skipped, because ME has them. If days are
-missing between ME and your first file, every import says so until you import a file
-that has them.
+| Plugin | Files | `ref` |
+|---|---|---|
+| `smbc_card` | 三井住友カード: the CSV files of Vpass, one for each payment month ([format](plugins/smbc_card.md)) | `vpass` |
+
+Add an account ref for it, to the **same** account as in ME:
+
+```json
+{"plugin": "smbc_card", "ref": "vpass", "account": "card"}
+```
+
+All cards of one Vpass login are one account, because the files cannot tell them apart. If
+ME had an account for each card, give all of them the same `account`.
+
+**The first time**, import the file of every payment month that has a purchase on or after
+the cutover date. Rows before that date are skipped, because ME has them. If days are
+missing between ME and your first file, every import says so until you import a file that
+has them.
+
+**Each week:**
+
+1. Download the payment months that are not final yet, and each month once more when it is
+   final. Keep the names (`202701.csv`, also `202701 (1).csv`): the payment month is only
+   there.
+2. Put them in the inbox, and run `kv import --inbox`. The order does not matter, and a
+   purchase that is in more than one file of a month is stored once.
+
+When the file of a month is final, kv compares it with what it stored before:
+
+| Message | What it means |
+|---|---|
+| … stored card rows are not in the final file | They were cancelled, they moved to another payment month, or their amount changed. In the last two cases the purchase is now stored twice. kv lists them and removes nothing. Leaving a row out of totals comes with the page for transactions (M5); until then kv repeats this with every import |
+| kv already has a final file for …, and its rows are not the same | A payment month has one final list. Download the file again, and look if it is for the right month |
+| line …: … | The file has something that the plugin does not know, for example a refund or instalments. Nothing of the file is stored. Please open an issue, without anything from the file |

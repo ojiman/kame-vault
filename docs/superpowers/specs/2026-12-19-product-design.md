@@ -270,6 +270,7 @@ The earlier data model stays, with these changes.
 | `asset_class_snapshots` | migration data: date, asset class, yen. No account link. |
 | `fx_rates` | date, currency, `rate_micro` (see 6.5). Where rates come from is decided with the first plugin that needs one; the aim is that nobody types them. |
 | `import_batches` | plugin ID, file name, `file_sha256` (one batch per file, one more for each `--again`), file time, coverage, counts, for cards the payment month and if it is final. The archive path follows from the hash and the name |
+| `final_statements` | the payment months that have a final file (6.4): plugin, month, and the SHA-256 of the file that the list was made from |
 | `final_rows` | how often each `identity_key` is in the final file of a payment month (6.4) |
 | `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
 | `cutover` | what `kv migrate confirm` stored (6.7): the ME period, the ME period rule, the date, the SHA-256 of the ME file, and if it is locked |

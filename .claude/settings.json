@@ -34,7 +34,8 @@
       "Edit(/tests/acceptance/m1/**)",
       "Edit(/tests/acceptance/m2import/**)",
       "Edit(/tests/acceptance/m2migrate/**)",
-      "Edit(/tests/acceptance/m3categories/**)"
+      "Edit(/tests/acceptance/m3categories/**)",
+      "Edit(/tests/acceptance/m4card/**)"
     ]
   },
   "sandbox": {
