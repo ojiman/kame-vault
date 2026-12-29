@@ -160,11 +160,12 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 		id, name, meDay string
 		buys            []buy
 		hide            *strings.Replacer
+		missing         [2]string       // the days that no file covers: with the files for January, and with those for March
 		values          map[string]bool // every field of the files
 	}
 	one := person{"card", "Example Card", "20",
 		[]buy{{"12-05", "CANCELLED", 7654}, {"12-06", "OTHER", 3210}, {"12-07", "SHOP", 501}, {"12-28", "MARKET", 700}},
-		strings.NewReplacer(), map[string]bool{}}
+		strings.NewReplacer(), [2]string{"2026-11-25 to 2026-12-04", "2026-11-25 to 2026-11-27"}, map[string]bool{}}
 	two := person{"hobby", "Second Plastic", "13",
 		[]buy{{"11-29", "BOOKS", 81}, {"11-30", "TRAIN", 92000}, {"12-14", "HOTEL", 6543}, {"12-19", "CAFE", 99}},
 		strings.NewReplacer(cp932("ご本人"), cp932("ご家族"), cp932("ご家族"), cp932("ご本人"), "EXAMPLE TARO", "SOMEONE ELSE",
@@ -173,9 +174,9 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 			cp932("カフェ　テスト"), "THEATER", "EXAMPLE REMARK", "FOR TWO", ",10.00,USD,150.0000,12/05", ",9.00,EUR,166.6667,12/09",
 			"2026/12/05", "2026/12/12", "2026/12/5,", "2026/12/12,", "2026/12/04", "2026/12/11", "2026/12/4,", "2026/12/11,",
 			"2026/12/03", "2026/12/10", "2026/11/28", "2026/11/27",
-			"1234", "2345", "1500", "1700", "300,", "400,", "3034", "4445", "3534", "5045", "500", "600"), map[string]bool{}}
+			"1234", "2345", "1500", "1700", "300,", "400,", "3034", "4445", "3534", "5045", "500", "600"),
+		[2]string{"2026-11-25 to 2026-11-28", "2026-11-25 to 2026-11-26"}, map[string]bool{}}
 
-	missingDays := regexp.MustCompile(`(MISSING DAYS: \D*)\d{4}-\d\d-\d\d to \d{4}-\d\d-\d\d`)
 	outputs := func(p person, move bool) (out []string) {
 		hidden := func(f file) *file {
 			f.text = p.hide.Replace(f.text)
@@ -231,8 +232,13 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// kv tells everybody which days no file covers (design §6.7), but nothing else.
-			out = append(out, missingDays.ReplaceAllString(text, "$1"))
+			// After the move, kv tells everybody which days no file covers (design §6.7): from
+			// the cutover to the day before the first purchase. Any other day makes a difference.
+			days := p.missing[0]
+			if i >= 7 {
+				days = p.missing[1]
+			}
+			out = append(out, strings.Replace(text, days, "", 1))
 		}
 		return out
 	}
