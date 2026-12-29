@@ -110,6 +110,8 @@ func early(lines [][]string, month pluginkit.Period) ([]pluginkit.Transaction, e
 		}
 		foreign := f[9] != "" && f[10] != "" && f[11] != "" && f[12] != ""
 		switch {
+		case f[2] != "ご本人" && f[2] != "ご家族":
+			return nil, fail("field 3: a user of the card that kv does not know")
 		case f[3] != "1回払い":
 			return nil, fail("field 4: a way of payment that kv does not know")
 		case f[4] != "" || f[8] != "":
@@ -118,7 +120,7 @@ func early(lines [][]string, month pluginkit.Period) ([]pluginkit.Transaction, e
 			return nil, fail("field 6: not the payment month in the file name")
 		case !foreign && strings.Join(f[9:], "") != "":
 			return nil, fail("fields 10 to 13: only some of them are filled")
-		case f[7] != f[6] && !(foreign && f[7] == ""):
+		case !sameYen(f[6], f[7]) && !(foreign && f[7] == ""):
 			return nil, fail("fields 7 and 8: not the same amount")
 		}
 		memo := f[2]
@@ -144,7 +146,7 @@ func final(lines [][]string) ([]pluginkit.Transaction, error) {
 		fail := func(problem string) error { return fmt.Errorf("line %d: %s", i+1, problem) }
 		sum := len(f) >= subtotalFields && strings.Join(f[:5], "") == ""
 		switch {
-		case len(f) == headingFields && cardNumber.MatchString(f[1]):
+		case len(f) == headingFields && f[0] != "" && cardNumber.MatchString(f[1]) && f[2] != "":
 			holder, open = f[0], true
 		case len(f) == purchaseFields && !sum:
 			switch {
@@ -152,7 +154,7 @@ func final(lines [][]string) ([]pluginkit.Transaction, error) {
 				return nil, fail("a purchase without a heading above it")
 			case f[3] != "１" || f[4] != "１":
 				return nil, fail("fields 4 and 5: a way of payment that kv does not know")
-			case f[2] != f[5]:
+			case !sameYen(f[2], f[5]):
 				return nil, fail("fields 3 and 6: not the same amount")
 			}
 			t, err := purchase(i+1, f[0], "2006/01/02", f[1], f[5], strings.TrimSpace(holder+" "+f[6]))
@@ -183,6 +185,13 @@ func final(lines [][]string) ([]pluginkit.Transaction, error) {
 		}
 	}
 	return nil, errors.New("there is no grand total at the end")
+}
+
+// sameYen reports whether two fields have the same amount, however it is written.
+func sameYen(a, b string) bool {
+	x, err1 := pluginkit.ParseYen(a)
+	y, err2 := pluginkit.ParseYen(b)
+	return err1 == nil && err2 == nil && x == y
 }
 
 // purchase makes a row. Its errors repeat no values.

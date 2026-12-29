@@ -72,6 +72,11 @@ Write `$KV_DATA_DIR/kv.json`:
 | `migration.me_period` | when your month started **in ME**. `shift` is for a start on a weekend or holiday: `none`, `previous_business_day`, or `next_business_day` |
 | `migration.cutover` | the last ME month that you want to use. It must be over |
 
+**Which ME accounts belong together** has to be right before the first import: after that,
+an account ref that was used cannot get another account. Some plugins see several cards as
+one account. For `smbc_card`, that is all cards of one Vpass login. If ME had an account for
+each of them, give all of them the same `account` here.
+
 With this example, ME counts up to 24 November 2026, and the files from your bank
 and card count from 25 November.
 
@@ -224,7 +229,10 @@ Add an account ref for it, to the **same** account as in ME:
 ```
 
 All cards of one Vpass login are one account, because the files cannot tell them apart. If
-ME had an account for each card, give all of them the same `account`.
+ME had an account for each card, they need the same `account` before the ME files are
+imported (section 2). If they are already imported as different accounts, start again with
+an empty data folder and a copy of `kv.json`; only what you set with `kv categorize` has to
+be set again.
 
 **The first time**, import the file of every payment month that has a purchase on or after
 the cutover date. Rows before that date are skipped, because ME has them. If days are

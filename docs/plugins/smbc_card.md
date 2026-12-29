@@ -27,7 +27,7 @@ between the six digits and `.csv`, if it does not start with a digit: `202701 (1
 |---|---|---|
 | 1 | date of use, `YYYY/M/D`. Month and day have one or two digits | `Date` |
 | 2 | shop | `Description` |
-| 3 | who used the card | `Memo`, first |
+| 3 | who used the card | `Memo`, first. Must be `ご本人` or `ご家族` |
 | 4 | way of payment | must be `1回払い` |
 | 5 | not known, always empty | must be empty |
 | 6 | payment month, `'YY/MM` | must be the month in the file name |
@@ -53,7 +53,7 @@ EXAMPLE HANAKO,1234-56**-****-****,EXAMPLE CARD
 
 | Line | Fields | Contents |
 |---|---|---|
-| Heading | 3 | holder, masked card number, card name |
+| Heading | 3 | holder, masked card number, card name. None of them is empty |
 | Purchase | 7 | see below |
 | Subtotal | 6 | five empty fields, then the amount. It can be for more than one block |
 | Grand total | 7 | five empty fields, the amount, one empty field. The last line |
