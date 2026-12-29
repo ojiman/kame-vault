@@ -80,8 +80,10 @@ each of them, give all of them the same `account` here.
 **Do not take the newest ME month as the cutover.** Some purchases, for example motorway
 tolls, reach the card company weeks later. If ME did not have them yet when you exported
 it, they are lost: kv skips them in the card file, because they are from before the
-cutover, and it cannot notice that. Take a month that ended at least a month before ME got
-its last data. The example is right for ME data up to the end of December 2026 or later.
+cutover, and it cannot notice that. So take a month that ended at least a month before ME
+got its last data, and export that month from ME only then. This makes it unlikely, but not
+impossible: a purchase can arrive even later. The example is right for ME data up to the
+end of December 2026 or later.
 
 With this example, ME counts up to 24 November 2026, and the files from your bank
 and card count from 25 November.
@@ -242,7 +244,8 @@ hand is not in the files, so do that again too: `kv migrate confirm`, `kv catego
 `kv matched add`.
 
 **The first time**, import the file of every payment month that has a purchase on or after
-the cutover date. Rows before that date are skipped, because ME has them. If days are
+the cutover date. Rows before that date are skipped, because they should come from ME
+(section 2 says which ones can be missing there). If days are
 missing between ME and your first file, every import says so until you import a file that
 has them.
 

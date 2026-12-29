@@ -611,8 +611,10 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
 - **Purchases that arrive late.** Some purchases reach the card company weeks after the
   day of use. If they are from before `cutover_date` and ME did not have them yet when it
   was exported, they are in no source: the cutover skips the row in the card file. kv
-  cannot see this, because it does not compare sources. So the cutover should be a period
-  that ended at least a month before ME got its last data. The setup guide says so.
+  cannot see this, because it does not compare sources. The longer the period of the
+  cutover is over when ME gets its last data and is exported, the fewer purchases are
+  lost. The setup guide advises at least a month. That lowers the risk; it does not
+  remove it.
 - **No gap on the new side.** For each account with ME history, the import
   report warns when the new source's first row (or the plugin's `Coverage`
   start) is after `cutover_date`, so the user can download an earlier file. It
