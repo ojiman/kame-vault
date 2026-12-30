@@ -37,8 +37,8 @@ access and the rules for spending are both high risk, and each is easier to read
 6. **A reset of the key ends all sessions at once** (§10.3), because each session knows the
    key it was made with. The design now also says what kv cannot prevent: a browser sends
    cookies to every port of a host.
-7. **The text of a search is never in an address** (§10.1), because browsers keep addresses
-   in their history and can send it to an account on the internet.
+7. **A search, a category, and an account are never in an address** (§10.1), because browsers
+   keep addresses in their history and can send it to an account on the internet.
 8. **Rows left out of totals are no history** (§6.9): they do not make a shop known, and
    are no monthly payment.
 9. **Rows that were not added** because an equal row is stored are shown by
@@ -75,7 +75,8 @@ type Check struct {
     LargeAmount int64           // yen, at least 1
 }
 
-// internal/store, schema v5: transactions.checked_at, web_sessions, and indexes
+// internal/store, schema v5: transactions.checked_at, web_sessions, a counter
+// of category changes, and indexes
 
 // list.go
 type Filter struct {
@@ -102,10 +103,11 @@ func (s *Store) Periods() ([]pluginkit.Period, error) // that have rows, newest 
 // changes. SetIncludeInTotals exists; Categorize keeps its signature
 func (s *Store) SetChecked(row int64, checked bool) error
 func (s *Store) ChangeCategory(row int64, category string) (CategoryChange, error)
-func (s *Store) UndoCategory(CategoryChange) error // refused if the shop is not as the change left it
+func (s *Store) UndoCategory(CategoryChange) error // refused after any later change, §10.2
 
-// CategoryChange has the shop before and after: the remembered category, and of each row
-// its ID, category, and category_by. internal/web keeps the last one under a random number.
+// CategoryChange has the counter, and the shop before and after: the remembered category,
+// and of each row its ID, category, and category_by. internal/web keeps the last one
+// under a random number.
 
 // internal/web
 func New(s *store.Store, o Options) (http.Handler, error) // everything of §10.2 and §10.3
@@ -119,14 +121,14 @@ type Options struct {
 | Address | What |
 |---|---|
 | `GET /` | goes to `/transactions` |
-| `GET /transactions?period=2026-12&show=check&category=…&account=…&yen=none&search=…` | V6. `search` is a random number, not the text. A value that does not exist is an error (400), not an empty list |
-| `POST /search` | keeps the text in memory, then to the list with its number. Changes no data |
+| `GET /transactions?period=2026-12&show=check&yen=none&filter=…` | V6. `filter` is a random number for category, account, and text. A value that does not exist is an error (400), not an empty list |
+| `POST /filter` | keeps category, account, and text in memory, then to the list with their number. Changes no data |
 | `POST /transactions/{id}/checked`, `/totals`, `/category` | one change, then back to the same list |
 | `POST /undo` | takes one category change back, by its random number. Only the last one is known |
 | `GET /login`, `POST /login`, `POST /logout` | |
 
 `show`, the reasons, the marks, the number of rows to check, and every `POST` except log-in,
-log-out, and search come with C.
+log-out, and filter come with C.
 
 The key is in the file `web-key` in the data folder. `cli.Env` gets a `context.Context`, so
 that Ctrl-C and the tests can stop `kv serve`.
@@ -156,8 +158,9 @@ that Ctrl-C and the tests can stop `kv serve`.
   - *Filters*: each one alone, and all together. `その他` and `車/その他`; a major category
     with its minor ones; 中項目なし; 未分類 without transfers; text in full width, half
     width, and lower case; `%` and `_` are normal characters.
-  - *Search*: the text is in no address, no `Location`, and no page title, also with other
-    filters. An unknown number, also after a new start, asks to search again.
+  - *Addresses*: the text, the category, and the account are in no `Location`, no link or
+    form address on the page, and no page title, for each filter alone and all together. An
+    unknown number, also after a new start, asks to choose the filters again.
   - *Totals above the list*: money out and in follow the filter, without transfers and rows
     left out; a row without a yen amount is not in it, and is counted. The link next to that
     number shows exactly these rows, together with the other filters.
@@ -185,8 +188,9 @@ that Ctrl-C and the tests can stop `kv serve`.
     payment in the previous period, one of them within 10%; the first two purchases at a new
     shop on one day (both listed) and on two days (the first one); the same shop in two
     accounts; a row without a description; money in; a row left out of totals (stays). Earlier
-    rows that are left out of totals, checked and not: the shop is still new, and a payment
-    of 10,000 yen after two of 9,800 yen is listed.
+    rows that are left out of totals, checked and not: the shop is still new; and a payment
+    of 10,000 yen after two of 9,800 yen has the reason "large", also when the shop is known
+    from a row that counts. The tests compare the reasons, not only if a row is listed.
   - *All periods*: "to check only" has a row of an older period, the number on the page is
     the same in every period, and other filters still work with it.
   - *Checked*: gone from the list, and back after undo; stays after another import and after
@@ -199,9 +203,9 @@ that Ctrl-C and the tests can stop `kv serve`.
     for a row that had no category, one from each source of §6.8, and one set by the user;
     with and without an earlier learned category. After it, a later import gets what it
     would have got without the change. Refused, and nothing changed: from an old
-    tab after another change on the page, after `kv categorize` for the same row and for
-    another row of the shop, after an import with a row of the shop, a second time. After an
-    import for another shop it works.
+    tab after another change on the page, after `kv categorize` for the same row, for
+    another row of the shop, and to another category and back again, after an import with a
+    row of the shop, a second time. After an import for another shop it works.
   - *Not in the final file*: marked, shown alone, and gone after it is left out of totals;
     `kv import` then does not count it any more.
   - *Only `POST`*: `GET` on every address of a change changes nothing. A `POST` from another
@@ -211,8 +215,8 @@ that Ctrl-C and the tests can stop `kv serve`.
     out, is over, or was made with the key before a reset, is refused and changes nothing.
   - *Changed `kv.json`*: after an edit of the file alone, with no other kv started, every
     change and undo is refused and changes nothing.
-  - *Back to the same list*: with all filters, never to another site, and without the text of
-    a search in the address.
+  - *Back to the same list*: with all filters, never to another site, and without the text,
+    the category, or the account in the address.
   - *One change is one change*: after each, everything else in the database is the same, and
     `Verify` passes.
 - [ ] **Task 5: Spending to check.** The rules in `internal/store/check.go`.

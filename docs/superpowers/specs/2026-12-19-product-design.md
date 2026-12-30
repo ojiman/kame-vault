@@ -1010,12 +1010,13 @@ V5 (budget vs. actual) is not in the first release.
     shows only these.
   - 未分類 are rows without a category that are no transfers. The text filter ignores
     what 6.4 ignores in a description, and upper and lower case.
-  - **The text that the user searches for is never in an address**, also not after a
-    change, and not in the title of the page. Browsers keep both in their history, and
-    some send it to an account on the internet. The text is sent by `POST`; kv keeps it in
-    memory under a random number, and only that number is in the address. When kv does not
-    know the number any more, the page asks to search again. An address has only such numbers,
-    periods, and the category names and account IDs of `kv.json`, never a text from a file.
+  - **No address says what the user looks at**: no text of a search, no category, no account,
+    also not after a change, and none of them in the title of the page. Browsers keep both in
+    their history, and some send it to an account on the internet. These three filters are
+    sent by `POST`; kv keeps them in memory under a random number, and only that number is
+    in the address. When kv does not know the number any more, the page asks to choose the
+    filters again. Besides such numbers and the IDs of rows, an address has only the period
+    and fixed words of kv ("to check only"). Links from other pages to V6 follow the same rule.
   - Until V0 exists, `/` leads to V6.
 - **Drill-down.** Total → asset class or account → holding. Every level has the
   same parts: amount, change, history line, and what it consists of. A slice of
@@ -1043,10 +1044,13 @@ are as before, each with where its category came from.
 
 - An undo belongs to one change. Only the last change on the page can be taken back, once,
   and until `kv serve` ends. An older page in another tab cannot take back a newer change.
-- In the same database transaction kv first checks that the shop is still as the change left
-  it: the same rows with the same categories and sources, and the same remembered category.
-  If not, for example after `kv categorize` or an import with a row of the shop, the undo is
-  refused and changes nothing.
+- In the same database transaction kv first checks two things. If one is not so, the undo is
+  refused and changes nothing:
+  - No category was set since, on the page or with `kv categorize`. For this the database
+    has a counter that goes up each time. To compare categories is not enough: they can be
+    changed and changed back, and then the last decision of the user would be lost.
+  - The shop has the same rows with the same categories and sources, and the same
+    remembered category. So an import with a row of the shop ends the undo.
 
 Everything on the page works without scripts. One small script of kv itself only saves
 clicks.
@@ -1153,7 +1157,7 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Where a category comes from | each source alone, and all pairs in the order of 6.8; a learned category: used for later rows, fills stored rows without a category, changes no row that has one and none that the user set to uncategorized, not used for another account or for transfers (stored before or imported later), replaced by a later correction, forgotten with "uncategorized"; history: one, two, and three equal ME rows, an older fourth one that differs (no effect), one of the last three differs or has no mapped category (nothing), only transfers (nothing), an ME row whose category or transfer mark was changed later (no effect); a transfer from ME with a mapped category keeps it as `source`; same result for ME and card files in any order; the three limits of 6.8, each in both orders (two ME files with another category for one row; a correction before and after the ME file; after a correction, one ME file that ends the history and one that brings it back); a changed mapping is applied again and changes nothing that the user set; `is_transfer` never changes; a row that matches a learned category and a transfer rule is a transfer without a category, and gets the category when the mark is removed; `kv verify` still passes |
 | Categories | a row with only a major category: in the total of the major one, in the line 中項目なし, found by the filter, not in `kv review`, not shared; the lines add up to the total; a learned rule with only a major category is used for later rows; `その他` and `車/その他` are two categories in the mapping, by hand, in a rule, and in an AI answer; a name that is not in the tree refused, and one such AI answer stores nothing of the file, prints only a number, and a corrected file for the same run is taken |
 | Changed category tree | a category in use removed (refused, nothing changed, numbers right); one not in use removed (fine); renamed and merged with `category_changes`: rows, learned and hand-written rules, and AI answers move, and `category_by` stays; the same file again changes nothing; old name still in the tree, or new name not in it, refused |
-| Web changes | the three actions and their undo; undo of a category gives back the row, the learned category, and the filled rows, and is refused from an old page and after `kv categorize` or an import changed the shop; an edited `kv.json` stops pages and changes, also when no other kv ran; the text of a search is in no address; the list to check has rows of all periods; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
+| Web changes | the three actions and their undo; undo of a category gives back the row, the learned category, and the filled rows, and is refused from an old page, after `kv categorize` (also if it was changed and changed back), and after an import with a row of the shop; an edited `kv.json` stops pages and changes, also when no other kv ran; the text of a search, a category, and an account are in no address; the list to check has rows of all periods; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
 | AI sharing | the preview has the full names of all categories; `share show` prints only the names and the items the user approved; a category added or renamed after the approval does not appear; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: `kv agent` refuses every command that is not on the list; person commands, including `kv web-key show`, refuse to run without a terminal; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 
