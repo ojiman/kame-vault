@@ -108,7 +108,8 @@ terminal it lists them, with their number, date, amount, and description.
   each week, and what to do with rows that are not in the final file.
 - [ ] **Task 5: The real move.** The owner follows the setup guide with the real data: ME
   files up to the last complete period, then the card files after it. First in a copy.
-  Agents see only counts.
+  Agents see only counts. The copy is done and was fine. The real folder waits until the
+  owner has looked at what their other accounts can still download (setup guide, §5).
 
 When the charges of a month that was imported early are final, the owner imports the final
 file. If kv then finds many rows that are not in it, the two kinds of file write the same
