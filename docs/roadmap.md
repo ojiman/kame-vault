@@ -9,10 +9,10 @@ product does is decided in the [design](superpowers/specs/2026-12-19-product-des
 | M2 Store and import | SQLite schema, import pipeline, duplicates, ME migration with cutover, `kv verify` | §6.1–§6.4, §6.7, §9 | Done ([plan](superpowers/plans/2026-12-26-m2-store-import.md)) |
 | M3 Categories | category tree, mapping of ME categories, `kv review`, `kv categorize`, learned categories | §6.8, §6.10, §9 | Done ([plan](superpowers/plans/2026-12-26-m3-categories.md)) |
 | M4 Card statements | `smbc_card` plugin, the real move from Money Forward ME, then the other cards | §5.5, §6.4, §6.7 | In progress ([plan](superpowers/plans/2026-12-28-m4-card-statements.md)) |
-| M5 Transactions page | `kv serve`, owner's key, cross-site and Host checks, V6, spending to check, three write actions | §10, §6.9 | |
+| M5 Transactions page | `kv serve`, owner's key, cross-site and Host checks, V6, spending to check, three write actions | §10, §6.9 | In progress ([plan](superpowers/plans/2026-12-30-m5-transactions-page.md)) |
 | M6 Bank and securities | `sony_bank` and `nomura` plugins, then the other banks and pension accounts, balances and holdings, hand-written rules (transfers), exchange rates | §5.5, §6.5, §6.6, §6.8 | |
 | M7 Assets pages | V0, V3, V4, `kv status` | §10, §6.6 | |
-| M8 Income and spending pages | V1, V2, `kv export` | §10, §6.5 | |
+| M8 Income and spending pages | V1, V2, `kv export`, running on a home server (Docker, HTTPS for other devices) | §10, §6.5, §12 | |
 | M9 Help from an AI | share flow, `kv agent`, skills | §8 | |
 
 New files come first, because without them the pages have nothing new to show. The card
