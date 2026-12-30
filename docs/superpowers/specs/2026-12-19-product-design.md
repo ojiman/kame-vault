@@ -749,11 +749,15 @@ reason: **[Decided]** (the three reasons and the exception) + **[Builder]**
 | Reason | Rule |
 |---|---|
 | Large | the amount is `check.large_amount` yen or more [10,000], or the yen amount is unknown (no rate) |
-| New merchant | no row with the same normalized description has an earlier date, in any account and at any amount. Migrated rows count as earlier rows. A row without a description is always listed |
-| Repeated | two or more rows have the same `identity_key` (6.4: account, date, currency, amount, normalized description). All of them are listed |
+| New merchant | no earlier spending (see below) has the same normalized description, in any account and at any amount. A row without a description is always listed |
+| Repeated | two or more rows have the same `identity_key` (6.4: account, date, currency, amount, normalized description), also if one of them is left out of totals. All of them are listed |
 
+- **Earlier spending** is money out with an earlier date that is no transfer and counts
+  in totals. Migrated rows are part of it. A row that the user left out of totals, for
+  example a cancelled purchase, does not make a shop known and is no monthly payment.
+  If it was checked makes no difference.
 - **Exception for monthly payments** (for example rent). A row is not "large" if
-  each of the two periods before it has spending with the same account and
+  each of the two periods before it has earlier spending with the same account and
   normalized description, and its yen amount is within 10% of such a row in the
   previous period. So a payment that jumps is listed again. The other two
   reasons still apply. A row without a description or without a yen amount is no
@@ -763,7 +767,7 @@ reason: **[Decided]** (the three reasons and the exception) + **[Builder]**
   and `kv config check` says so; all other commands work. It never depends on when or
   in which order files were imported.
 - Rows that were not added because an equal row is stored (6.4) are not in this
-  list. V6 can show them.
+  list. `kv matched list` shows them.
 - Reasons are calculated from the stored rows, so the order of imports does not
   matter. "Checked" is stored and never removed by an import.
 - Checking a row, changing its category, and leaving it out of totals are three
@@ -1002,9 +1006,16 @@ V5 (budget vs. actual) is not in the first release.
   - Card rows that are not in the final file (6.4) have a mark, and can be shown alone,
     also from all periods. This is the place to leave them out of totals.
   - Above the list: how many rows, money out and money in of the rows that are shown,
-    by the rules of 6.5, and the number of rows without a yen amount.
+    by the rules of 6.5, and the number of rows without a yen amount, with a link that
+    shows only these.
   - 未分類 are rows without a category that are no transfers. The text filter ignores
     what 6.4 ignores in a description, and upper and lower case.
+  - **The text that the user searches for is never in an address**, also not after a
+    change, and not in the title of the page. Browsers keep both in their history, and
+    some send it to an account on the internet. The text is sent by `POST`; kv keeps it in
+    memory under a random number, and only that number is in the address. When kv does not
+    know the number any more, the page asks to search again. An address has only such numbers,
+    periods, and the category names and account IDs of `kv.json`, never a text from a file.
   - Until V0 exists, `/` leads to V6.
 - **Drill-down.** Total → asset class or account → holding. Every level has the
   same parts: amount, change, history line, and what it consists of. A slice of
@@ -1028,8 +1039,14 @@ here.
 shop (6.8), and a second correction does not change these. So after a wrong click, setting
 the right category is not enough. The page says how many rows were filled, and offers to
 take the last change back: the row, what kv remembered for the shop, and the filled rows
-are as before. This is possible until the next category change, the next import, or the
-end of `kv serve`.
+are as before, each with where its category came from.
+
+- An undo belongs to one change. Only the last change on the page can be taken back, once,
+  and until `kv serve` ends. An older page in another tab cannot take back a newer change.
+- In the same database transaction kv first checks that the shop is still as the change left
+  it: the same rows with the same categories and sources, and the same remembered category.
+  If not, for example after `kv categorize` or an import with a row of the shop, the undo is
+  refused and changes nothing.
 
 Everything on the page works without scripts. One small script of kv itself only saves
 clicks.
@@ -1049,7 +1066,8 @@ Because the web can now write **[Builder]**:
 - After a change the browser goes back to the same list. The address for that is made
   from the checked filters, never taken from the request as it is.
 - If `kv.json` changed while `kv serve` runs, every page and change is refused with the
-  request to start it again.
+  request to start it again. kv compares the file itself at every request, so this does not
+  need another kv that has taken the change over.
 
 ### 10.3 Access **[Builder]**
 
@@ -1131,11 +1149,11 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | One value for each account and date | two balances on one day, with the file sorted either way (the last one counts); three files of one day with 1, 2, and 3 rows, where the first and the last have the same balance, in every order (same result); the oldest day of a file, with and without `Coverage`; same number of rows and another balance (stored one stays, reported); a security that is sold is gone from the total; everything sold (empty list, zero); an empty list, a full one, and the same empty file again with a later date in its name (zero at the end); a list with only the taxable holdings after the NISA ones are sold; a file with only a part of the holdings refused; an account with balances gets a holding list, and the other way round (refused); the day before the cutover, the cutover day, a bank file with a transaction and a balance from the day before it (the transaction is skipped, the balance counts from the cutover on), ME without a cutover, a cutover without ME asset history, and no ME at all |
 | Total assets | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value imported later for a past date changes that date and later ones, not earlier ones; an account without a value (not in the total, counted next to it, its name behind the link); a card, a loan, a closed account, and one opened after the date are not in that number; closed account (zero); card charges are shown and do not change the total |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with a value for only one account (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
-| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; same result for any import order; a checked row stays checked after another import |
+| Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; an earlier row that is left out of totals (checked or not) does not make a shop known and is no monthly payment; same result for any import order; a checked row stays checked after another import |
 | Where a category comes from | each source alone, and all pairs in the order of 6.8; a learned category: used for later rows, fills stored rows without a category, changes no row that has one and none that the user set to uncategorized, not used for another account or for transfers (stored before or imported later), replaced by a later correction, forgotten with "uncategorized"; history: one, two, and three equal ME rows, an older fourth one that differs (no effect), one of the last three differs or has no mapped category (nothing), only transfers (nothing), an ME row whose category or transfer mark was changed later (no effect); a transfer from ME with a mapped category keeps it as `source`; same result for ME and card files in any order; the three limits of 6.8, each in both orders (two ME files with another category for one row; a correction before and after the ME file; after a correction, one ME file that ends the history and one that brings it back); a changed mapping is applied again and changes nothing that the user set; `is_transfer` never changes; a row that matches a learned category and a transfer rule is a transfer without a category, and gets the category when the mark is removed; `kv verify` still passes |
 | Categories | a row with only a major category: in the total of the major one, in the line 中項目なし, found by the filter, not in `kv review`, not shared; the lines add up to the total; a learned rule with only a major category is used for later rows; `その他` and `車/その他` are two categories in the mapping, by hand, in a rule, and in an AI answer; a name that is not in the tree refused, and one such AI answer stores nothing of the file, prints only a number, and a corrected file for the same run is taken |
 | Changed category tree | a category in use removed (refused, nothing changed, numbers right); one not in use removed (fine); renamed and merged with `category_changes`: rows, learned and hand-written rules, and AI answers move, and `category_by` stays; the same file again changes nothing; old name still in the tree, or new name not in it, refused |
-| Web changes | the three actions and their undo; undo of a category gives back the row, the learned category, and the filled rows, and is refused after an import; a changed `kv.json` stops pages and changes; the list to check has rows of all periods; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
+| Web changes | the three actions and their undo; undo of a category gives back the row, the learned category, and the filled rows, and is refused from an old page and after `kv categorize` or an import changed the shop; an edited `kv.json` stops pages and changes, also when no other kv ran; the text of a search is in no address; the list to check has rows of all periods; `GET` changes nothing; cross-site `POST` refused; wrong `Host` refused; a description with HTML is shown as text; without a session every page and change is refused, also with no browser headers; session refused after log-out and key reset; start on a non-loopback address without a certificate refused; cookie is `Secure` for `web.public_url` |
 | AI sharing | the preview has the full names of all categories; `share show` prints only the names and the items the user approved; a category added or renamed after the approval does not appear; transfers left out; 4+ digit runs masked; exclude patterns applied; two originals that mask to the same text get separate IDs and separate answers; old or answered runs refused. Agent mode: `kv agent` refuses every command that is not on the list; person commands, including `kv web-key show`, refuse to run without a terminal; no command or error prints an amount, date, description, account name, file name, or path (checked against dummy data with such values in file names) |
 | Plugin safety | a fake plugin that imports `net/http` makes the check fail |
 

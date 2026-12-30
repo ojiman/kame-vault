@@ -37,7 +37,13 @@ access and the rules for spending are both high risk, and each is easier to read
 6. **A reset of the key ends all sessions at once** (§10.3), because each session knows the
    key it was made with. The design now also says what kv cannot prevent: a browser sends
    cookies to every port of a host.
-7. **Other devices come with the home server in M8** (roadmap).
+7. **The text of a search is never in an address** (§10.1), because browsers keep addresses
+   in their history and can send it to an account on the internet.
+8. **Rows left out of totals are no history** (§6.9): they do not make a shop known, and
+   are no monthly payment.
+9. **Rows that were not added** because an equal row is stored are shown by
+   `kv matched list` only, not by the page (§6.9).
+10. **Other devices come with the home server in M8** (roadmap).
 
 ## Not in M5
 
@@ -77,6 +83,7 @@ type Filter struct {
     Show     Show             // All, ToCheck, NotInFinal
     Category string           // "食費" with its minor ones, "食費/外食", "食費/" = 中項目なし, "none" = 未分類
     Account, Text string
+    NoYen    bool             // only rows without a yen amount
 }
 type List struct {
     Rows                []ListRow // newest first
@@ -95,26 +102,31 @@ func (s *Store) Periods() ([]pluginkit.Period, error) // that have rows, newest 
 // changes. SetIncludeInTotals exists; Categorize keeps its signature
 func (s *Store) SetChecked(row int64, checked bool) error
 func (s *Store) ChangeCategory(row int64, category string) (CategoryChange, error)
-func (s *Store) UndoCategory(CategoryChange) error
+func (s *Store) UndoCategory(CategoryChange) error // refused if the shop is not as the change left it
+
+// CategoryChange has the shop before and after: the remembered category, and of each row
+// its ID, category, and category_by. internal/web keeps the last one under a random number.
 
 // internal/web
 func New(s *store.Store, o Options) (http.Handler, error) // everything of §10.2 and §10.3
 type Options struct {
     Addr string           // which Host headers are right
     Now  func() time.Time // for the end of a session
+    Settings func() error // if kv.json is still the one kv started with; asked at every request
 }
 ```
 
 | Address | What |
 |---|---|
 | `GET /` | goes to `/transactions` |
-| `GET /transactions?period=2026-12&show=check&category=…&account=…&q=…` | V6. A value that does not exist is an error (400), not an empty list |
+| `GET /transactions?period=2026-12&show=check&category=…&account=…&yen=none&search=…` | V6. `search` is a random number, not the text. A value that does not exist is an error (400), not an empty list |
+| `POST /search` | keeps the text in memory, then to the list with its number. Changes no data |
 | `POST /transactions/{id}/checked`, `/totals`, `/category` | one change, then back to the same list |
-| `POST /undo` | takes the last category change back |
+| `POST /undo` | takes one category change back, by its random number. Only the last one is known |
 | `GET /login`, `POST /login`, `POST /logout` | |
 
-`show`, the reasons, the marks, the number of rows to check, and every `POST` except log-in
-and log-out come with C.
+`show`, the reasons, the marks, the number of rows to check, and every `POST` except log-in,
+log-out, and search come with C.
 
 The key is in the file `web-key` in the data folder. `cli.Env` gets a `context.Context`, so
 that Ctrl-C and the tests can stop `kv serve`.
@@ -144,12 +156,16 @@ that Ctrl-C and the tests can stop `kv serve`.
   - *Filters*: each one alone, and all together. `その他` and `車/その他`; a major category
     with its minor ones; 中項目なし; 未分類 without transfers; text in full width, half
     width, and lower case; `%` and `_` are normal characters.
+  - *Search*: the text is in no address, no `Location`, and no page title, also with other
+    filters. An unknown number, also after a new start, asks to search again.
   - *Totals above the list*: money out and in follow the filter, without transfers and rows
-    left out; a row without a yen amount is not in it, and is counted.
+    left out; a row without a yen amount is not in it, and is counted. The link next to that
+    number shows exactly these rows, together with the other filters.
   - *Text from files*: a description, a memo, and an account name with HTML are shown as
     text.
   - *Wrong values*: an unknown period, category, or account is a 400 without data.
-  - *Changed `kv.json`*: the page says to start kv again and shows no rows.
+  - *Changed `kv.json`*: after an edit of the file alone, with no other kv started, the page
+    says to start kv again and shows no rows.
   - *At the same time*: an import while kv serves goes in, and its rows are on the page.
   - *Settings*: `check` with a wrong date, 0, or a negative amount is refused. Without
     `check.from` and without a cutover `kv serve` refuses and says why, `kv config check`
@@ -168,7 +184,9 @@ that Ctrl-C and the tests can stop `kv serve`.
   - *Reasons*: every case in design §13, "Spending to check". Also: two rows of a monthly
     payment in the previous period, one of them within 10%; the first two purchases at a new
     shop on one day (both listed) and on two days (the first one); the same shop in two
-    accounts; a row without a description; money in; a row left out of totals (stays).
+    accounts; a row without a description; money in; a row left out of totals (stays). Earlier
+    rows that are left out of totals, checked and not: the shop is still new, and a payment
+    of 10,000 yen after two of 9,800 yen is listed.
   - *All periods*: "to check only" has a row of an older period, the number on the page is
     the same in every period, and other filters still work with it.
   - *Checked*: gone from the list, and back after undo; stays after another import and after
@@ -180,14 +198,21 @@ that Ctrl-C and the tests can stop `kv serve`.
   - *Undo of a category*: the row, the learned category, and the filled rows are as before,
     for a row that had no category, one from each source of §6.8, and one set by the user;
     with and without an earlier learned category. After it, a later import gets what it
-    would have got without the change. Refused, and nothing changed: after an import, after
-    another change, a second time.
+    would have got without the change. Refused, and nothing changed: from an old
+    tab after another change on the page, after `kv categorize` for the same row and for
+    another row of the shop, after an import with a row of the shop, a second time. After an
+    import for another shop it works.
   - *Not in the final file*: marked, shown alone, and gone after it is left out of totals;
     `kv import` then does not count it any more.
   - *Only `POST`*: `GET` on every address of a change changes nothing. A `POST` from another
     site, from another port of the same host, without a session, or for a row that does not
     exist is refused and changes nothing.
-  - *Back to the same list*: with all filters, and never to another site.
+  - *Old sessions*: every change and undo, sent with the cookie of a session that was logged
+    out, is over, or was made with the key before a reset, is refused and changes nothing.
+  - *Changed `kv.json`*: after an edit of the file alone, with no other kv started, every
+    change and undo is refused and changes nothing.
+  - *Back to the same list*: with all filters, never to another site, and without the text of
+    a search in the address.
   - *One change is one change*: after each, everything else in the database is the same, and
     `Verify` passes.
 - [ ] **Task 5: Spending to check.** The rules in `internal/store/check.go`.
@@ -204,4 +229,4 @@ that Ctrl-C and the tests can stop `kv serve`.
 2. Spending that should be listed and is not. That is worse than one row too many.
 3. Undo that leaves something behind, or changes what the user decided since.
 4. Text from a file that a browser takes as HTML.
-5. The key, a session, or data of the user in output, errors, or addresses.
+5. The key, a session, or data of the user in output, errors, addresses, or page titles.
