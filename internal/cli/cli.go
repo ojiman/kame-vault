@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,6 +26,7 @@ type Env struct {
 	Terminal       bool // a person is at an interactive terminal
 	Plugins        []pluginkit.Plugin
 	Stdout, Stderr io.Writer
+	Context        context.Context // ends kv serve; nil = it runs until the program ends
 }
 
 const usage = `kv keeps household accounts on your own computer.
@@ -105,6 +107,8 @@ func run(args []string, env Env) error {
 		return verify(args[2], env)
 	case command == "config check" && len(args) == 2:
 		return configCheck(env)
+	case args[0] == "serve", command == "web-key show" && len(args) == 2, command == "web-key reset" && len(args) == 2:
+		return errPublic{errors.New("not implemented yet")}
 	}
 	return errUsage{errors.New("unknown command, or wrong number of arguments")}
 }

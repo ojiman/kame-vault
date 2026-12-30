@@ -274,6 +274,7 @@ The earlier data model stays, with these changes.
 | `final_rows` | how often each `identity_key` is in the final file of a payment month (6.4) |
 | `batch_accounts` | the first and last date of each account in each file, for the gap warning (6.7) |
 | `cutover` | what `kv migrate confirm` stored (6.7): the ME period, the ME period rule, the date, the SHA-256 of the ME file, and if it is locked |
+| `checked_rows` | the rows that the user marked as checked (6.9), and when. Only the user changes it |
 | `web_sessions` | who is logged in to the page (10.3): hash of the session, hash of the key it was made with, end |
 | `share_runs`, `share_items` | approved share runs (8): run ID, created, state; item ID → original description |
 | `matched_rows` | rows not added because an equal row is stored (6.4): batch, line, parsed values, `added_at` when the user added it anyway |
@@ -292,7 +293,6 @@ The earlier data model stays, with these changes.
 | `source_category` | the category text from the source, if any (ME), kept as it is |
 | `is_transfer`, `include_in_totals` | the current values, used by all totals. A rule or the user can change `is_transfer`; the user can change `include_in_totals` |
 | `source_is_transfer`, `source_in_totals` | the same two values as the source file gave them (ME). Never changed after the import. NULL when the source does not say |
-| `checked_at` | when the user marked the row as checked (6.9). NULL = not yet. Only the user sets it |
 | `period` | `YYYY-MM`, cached from the period function |
 | `statement_month` | card rows only: the payment month (6.4) |
 | `source_period` | migration rows only: the period label the source gave the row (for ME, from the file name), kept as it is. Used by the migration cutover and `kv verify` (6.7) |
@@ -1008,6 +1008,8 @@ V5 (budget vs. actual) is not in the first release.
   - Above the list: how many rows, money out and money in of the rows that are shown,
     by the rules of 6.5, and the number of rows without a yen amount, with a link that
     shows only these.
+  - The memo is under the description: for a card it says who used it, and the price in
+    foreign money. The text filter does not look at it.
   - 未分類 are rows without a category that are no transfers. The text filter ignores
     what 6.4 ignores in a description, and upper and lower case.
   - **No address says what the user looks at**: no text of a search, no category, no account,

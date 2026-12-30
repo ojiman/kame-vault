@@ -75,8 +75,8 @@ type Check struct {
     LargeAmount int64           // yen, at least 1
 }
 
-// internal/store, schema v5: transactions.checked_at, web_sessions, a counter
-// of category changes, and indexes
+// internal/store, schema v5: checked_rows, web_sessions, a counter of category
+// changes, and indexes
 
 // list.go
 type Filter struct {

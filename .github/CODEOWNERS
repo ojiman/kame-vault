@@ -19,6 +19,7 @@
 /internal/importer/ @ojiman
 /internal/migrate/  @ojiman
 /internal/cli/      @ojiman
+/internal/web/      @ojiman
 /cmd/kv/            @ojiman
 /pluginkit/         @ojiman
 /plugins/registry.go @ojiman

@@ -29,6 +29,7 @@ type Config struct {
 	Period      period.Rule
 	Migration   Migration
 	Categories  Categories
+	Check       Check
 	Fingerprint string // changes with every change of the file
 
 	path string // empty if it was not read from a file
@@ -58,6 +59,12 @@ type Migration struct {
 // CutoverDate is the first day of the new sources: the start of the next ME period.
 func (m Migration) CutoverDate() (pluginkit.Date, error) {
 	return m.MEPeriod.Start(m.Cutover.Next())
+}
+
+// Check says which spending the user wants to check (design §6.9).
+type Check struct {
+	From        *pluginkit.Date // nil = the cutover date, if there is one
+	LargeAmount int64           // yen
 }
 
 // AccountRef says which account a plugin means by a name in its files.
@@ -132,6 +139,7 @@ func parse(data []byte) (*Config, error) {
 		Categories       []majorCategory              `json:"categories"`
 		SourceCategories map[string]map[string]string `json:"source_categories"`
 		CategoryChanges  map[string]string            `json:"category_changes"`
+		Check            json.RawMessage              `json:"check"` // not read yet
 	}
 	file.Period.StartDay, file.Period.Shift = 1, "none"
 
