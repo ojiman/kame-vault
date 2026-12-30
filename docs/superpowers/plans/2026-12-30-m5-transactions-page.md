@@ -204,8 +204,9 @@ that Ctrl-C and the tests can stop `kv serve`.
     with and without an earlier learned category. After it, a later import gets what it
     would have got without the change. Refused, and nothing changed: from an old
     tab after another change on the page, after `kv categorize` for the same row, for
-    another row of the shop, and to another category and back again, after an import with a
-    row of the shop, a second time. After an import for another shop it works.
+    another row of the shop, and to another category and back again, after an import that
+    adds a row to the shop, a second time. It works after an import for another shop, and
+    after the same file again, which adds nothing.
   - *Not in the final file*: marked, shown alone, and gone after it is left out of totals;
     `kv import` then does not count it any more.
   - *Only `POST`*: `GET` on every address of a change changes nothing. A `POST` from another
