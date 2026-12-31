@@ -175,8 +175,11 @@ that Ctrl-C and the tests can stop `kv serve`.
     tells it, and `kv import` works.
   - *Database from M4*: opens, and everything in it stays the same.
 - [ ] **Task 2: Key, sessions, and `kv serve`.** `internal/web/access.go`, schema v5, the
-  commands. `/internal/web/` goes into `CODEOWNERS`.
-- [ ] **Task 3: The page.** `List`, `Periods`, the template, light and dark, readable on a
+  commands. `/internal/web/` goes into `CODEOWNERS`. A test in `internal/cli` looks at the
+  listener itself: its address is a loopback one for every address that is taken.
+- [ ] **Task 3: The page.** The function that makes the number of a filter takes no
+  argument, so the number cannot say anything about the filter. The filter is only in a map
+  in memory. A test in `internal/web` checks both. `List`, `Periods`, the template, light and dark, readable on a
   phone. Section "Look at your transactions" in `docs/setup.md`. The owner looks at it with
   their trial data before the merge.
 
@@ -230,7 +233,8 @@ that Ctrl-C and the tests can stop `kv serve`.
 
 ## What to look at closely in review
 
-1. A way to see or change data without a session, or from another site.
+1. A way to see or change data without a session, or from another site. A number in an
+   address that is not only random: a test from outside cannot prove that.
 2. Spending that should be listed and is not. That is worse than one row too many.
 3. Undo that leaves something behind, or changes what the user decided since.
 4. Text from a file that a browser takes as HTML.

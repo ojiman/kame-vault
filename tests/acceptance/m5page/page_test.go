@@ -351,25 +351,38 @@ func TestAddresses(t *testing.T) {
 		}
 	}
 
-	// The number says nothing about the filter, also not in another form, and nobody can
-	// guess it. After another start, the same filter has a number with nothing in common.
-	// And all numbers are equally long, however long the text is.
-	other := newWorld(t, rows...).owner()
+	// The number says nothing about the filter, also not in another form. So after each new
+	// start, the same filter has another number: all are equally long, none has a longer part
+	// in common with the first, and no place in it always has the same character.
 	one := number(t, b.filtered)
 	if len(one) < 16 || len(one) > 64 {
 		t.Errorf("the number of a filter has %d characters", len(one))
 	}
+	var starts []*browser
+	for range 12 {
+		starts = append(starts, b.visitor().as(b.cookies))
+	}
 	for _, filters := range [][]string{{"text", "Clinic Aoba"}, {"category", "食費/外食"}, {"account", "kumo_bank"},
 		{"text", "Clinic Aoba", "category", "食費/外食", "account", "kumo_bank"}, {"text", strings.Repeat("Clinic Aoba ", 40)}} {
-		here, _ := b.choose(filters...)
-		there, _ := other.choose(filters...)
-		x, y := number(t, here), number(t, there)
-		if len(x) != len(one) || len(y) != len(one) {
-			t.Errorf("%.40q: the numbers have %d and %d characters, others have %d", filters, len(x), len(y), len(one))
+		var numbers []string
+		for _, start := range starts {
+			location, _ := start.choose(filters...)
+			numbers = append(numbers, number(t, location))
 		}
-		for i := 0; i+8 <= len(x); i++ {
-			if strings.Contains(y, x[i:i+8]) {
-				t.Errorf("%.40q: the numbers %q and %q have a part in common", filters, x, y)
+		if slices.ContainsFunc(numbers, func(n string) bool { return len(n) != len(one) }) {
+			t.Errorf("%.40q: the numbers %q are not all as long as others", filters, numbers)
+			continue
+		}
+		first := numbers[0]
+		for i := range first {
+			if !slices.ContainsFunc(numbers, func(n string) bool { return n[i] != first[i] }) {
+				t.Errorf("%.40q: all numbers have the same character at %d: %q", filters, i, numbers)
+				break
+			}
+		}
+		for i := 0; i+12 <= len(first); i++ {
+			if slices.ContainsFunc(numbers[1:], func(n string) bool { return strings.Contains(n, first[i:i+12]) }) {
+				t.Errorf("%.40q: the numbers have a part in common: %q", filters, numbers)
 				break
 			}
 		}

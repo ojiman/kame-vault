@@ -413,13 +413,6 @@ func TestServe(t *testing.T) {
 		_, stdout, stderr := s.stop()
 		t.Fatalf("kv serve does not say its address: %q %q", stdout, stderr)
 	}
-	// It listens where it says, and not on the network as well.
-	for _, ip := range networkAddresses() {
-		if c, err := net.DialTimeout("tcp", net.JoinHostPort(ip, s.url[strings.LastIndex(s.url, ":")+1:]), 2*time.Second); err == nil {
-			c.Close()
-			t.Error("kv serve answers on a network address of this computer")
-		}
-	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -482,15 +475,36 @@ func networkAddresses() []string {
 	return out
 }
 
+// onlyAt checks that a kv serve listens on these addresses and on no other one: not on the
+// network, and not on other addresses inside this computer, which every computer with Linux
+// has. So this finds a server that listens everywhere, also on a computer without a network.
+func onlyAt(t *testing.T, s running, own ...string) {
+	t.Helper()
+	client := &http.Client{Timeout: time.Second}
+	for _, ip := range append([]string{"127.0.0.1", "127.0.0.2", "::1"}, networkAddresses()...) {
+		if slices.Contains(own, ip) {
+			continue
+		}
+		res, err := client.Get("http://" + net.JoinHostPort(ip, s.url[strings.LastIndex(s.url, ":")+1:]) + "/login")
+		if err != nil {
+			continue
+		}
+		res.Body.Close()
+		if res.Header.Get("Content-Security-Policy") != "" { // it is kv, not another program
+			t.Errorf("kv serve at %s answers on another address too", own[0])
+		}
+	}
+}
+
 // Plain HTTP is only for this computer.
 func TestServeOnlyOnThisComputer(t *testing.T) {
 	w := newWorld(t, secret)
-	good := []string{"127.0.0.1:0", "localhost:0"}
+	good := map[string][]string{"127.0.0.1:0": {"127.0.0.1"}, "localhost:0": {"127.0.0.1", "::1"}} // where it may listen
 	if l, err := net.Listen("tcp", "[::1]:0"); err == nil {
 		l.Close()
-		good = append(good, "[::1]:0")
+		good["[::1]:0"] = []string{"::1"}
 	}
-	for _, addr := range good {
+	for addr, own := range good {
 		s := w.serve("--addr", addr)
 		if s.url == "" {
 			_, _, stderr := s.stop()
@@ -506,6 +520,7 @@ func TestServeOnlyOnThisComputer(t *testing.T) {
 		if res.StatusCode != http.StatusOK {
 			t.Errorf("%s: status %d", addr, res.StatusCode)
 		}
+		onlyAt(t, s, own...)
 		s.stop()
 	}
 
