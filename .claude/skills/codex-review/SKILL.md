@@ -17,10 +17,15 @@ Only then does it match `excludedCommands` in `.claude/settings.json` and get ou
 
 ## 1. Get the owner's yes
 
-Before anything becomes public, ask the owner in one question that names each step you want
-to take: commit, push, PR text, review. The yes covers the steps it names and no others: "ask
-Codex for a review" alone does not cover a new PR text. After round 3 with an open P1, it has to
-name the further round.
+Ask **once for each PR**, before anything of it becomes public, in one question that names the
+steps: commit, push, the PR and its text, and the reviews. That yes covers the rounds up to
+round 3: fix the findings, commit, push, bring the PR text up to date, and ask for the next
+round without another question. Tell the owner after each round what came out and what you changed.
+
+Ask again only for:
+
+- a further round after round 3 with an open P1
+- a finding that is the owner's to decide (step 6), or a fix that goes beyond the findings
 
 The reviewer has not written any part of the change. If the chat in that pane has worked on it,
 ask the owner for another reviewer.
@@ -58,6 +63,11 @@ In the language of the review chat, in one paragraph:
 
 ## 4. Send it
 
+**Before the first round of a new PR**, start with an empty chat: each capture reads the whole
+one. If the PR that the chat is about is merged or closed and Codex is idle, send `/clear` in the
+way described below, with Enter as a call of its own. Until then the chat stays: the owner
+compares it with the approval before they merge, and Codex needs it for the next round.
+
 Each one is a call of its own, and goes on only if the one before worked:
 
 1. `rex capture -b <pane> --trim`: it is Codex, and it is idle.
@@ -92,7 +102,9 @@ the SHA, ask for it before you use the result.
   `gh pr view <n> --json headRefOid,comments` has the same result, SHA, and scope. All agents
   post with the same GitHub account, so a comment alone proves nothing. The scope covers all
   that you asked for: an approval of the tests is none of the code. The SHA is the head now,
-  and `gh pr checks <n>` is green.
+  and `gh pr checks <n>` is in the state that the request named.
+- **Ready to merge** is more than approved: the approval is for the whole PR, and CI is green.
+  An approval of tests that fail, because there is no code yet, only lets the owner lock them.
 - **Findings**: check each one against the code and the design before you change anything.
   Look for other cases of the same kind. If the same kind comes back in the next round, the
   approach is wrong: replace it, instead of adding one more case.

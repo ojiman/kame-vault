@@ -46,7 +46,8 @@ test notices it. Write at least one for each rule, and for each branch of the tr
 limit off by one, a missing condition, a wrong field, a refusal that shows data.
 
 - `SURVIVES`: add a case, or say why no user could see the difference.
-- `NOT TRIED`: the mistake itself is wrong. Correct it; it has shown nothing yet.
+- `NOT TRIED`: it does not build, never ends, or its text is not there. Correct the mistake; it
+  has shown nothing yet.
 
 Also try the other direction: a different but correct version has to pass.
 
@@ -54,14 +55,17 @@ Done when each mistake is noticed or explained. Both numbers go into the PR desc
 
 ## 5. Review and lock
 
-1. Open a draft PR with only the tests, and get it reviewed with the `codex-review` skill. CI is
-   red, and that is right.
+1. Open a draft PR with only the tests, and get them **approved** with the `codex-review` skill.
+   CI is red, and that is right. This approval is for the tests; it says nothing about merging.
 2. Tell the owner which tests to read, and what to ask themselves with each: "would this be
-   wrong for me?"
-3. The owner locks them in `.claude/settings.json`, under `deny`:
-   `"Edit(/tests/acceptance/<milestone>/**)"`. Give them the line; agents cannot edit that file.
+   wrong for me?" Name each change since the approved commit; the review of the code looks at
+   it again.
+3. The owner decides that these tests are right, and locks them in `.claude/settings.json`,
+   under `deny`: `"Edit(/tests/acceptance/<milestone>/**)"`. Give them the line; agents cannot
+   edit that file.
 
-Done when the line is there. The code starts after that.
+The code starts when all three are there: the approval of the tests with its SHA, the owner's
+word that they are right, and the line. The line alone is not the owner's decision.
 
 ## 6. After the lock
 

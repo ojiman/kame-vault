@@ -5,8 +5,11 @@
 
 <repo> has working code. mistakes.json is a list of
     {"name": "...", "file": "internal/x/y.go", "old": "...", "new": "..."}
-where "old" is in the file exactly once. Each mistake is made in its own copy of <repo> in
-the temporary folder, so <repo> itself does not change. Packages are as for go test.
+where "old" is in the file exactly once. Packages are as for go test.
+
+Nothing runs in <repo> itself: each mistake is made in a copy of its own in the temporary
+folder, and first the tests have to pass in such a copy without any mistake. A copy has no .git,
+no .claude, and no symbolic link.
 """
 import concurrent.futures as futures
 import json
@@ -27,12 +30,22 @@ def go_test(folder, packages):
     return r.returncode, r.stdout + r.stderr
 
 
+def copy_of(repo, tmp):
+    def left_out(folder, names):
+        return [n for n in names if n in (".git", ".claude") or (Path(folder) / n).is_symlink()]
+
+    copy = Path(tmp).resolve() / "repo"
+    shutil.copytree(repo, copy, ignore=left_out)
+    return copy
+
+
 def attempt(repo, packages, mistake):
     """Returns the result, and which tests failed or why the mistake was not tried."""
     with tempfile.TemporaryDirectory(prefix="mistake-") as tmp:
-        copy = Path(tmp) / "repo"
-        shutil.copytree(repo, copy, ignore=shutil.ignore_patterns(".git", ".claude"))
-        file = copy / mistake["file"]
+        copy = copy_of(repo, tmp)
+        file = (copy / mistake["file"]).resolve()
+        if not file.is_relative_to(copy) or not file.is_file():
+            return "NOT TRIED", f"there is no file {mistake['file']} in the copy"
         text = file.read_text()
         if (n := text.count(mistake["old"])) != 1:
             return "NOT TRIED", f'"old" is there {n} times'
@@ -49,9 +62,10 @@ def attempt(repo, packages, mistake):
 def main():
     if len(sys.argv) < 4:
         sys.exit(__doc__)
-    repo, packages = Path(sys.argv[1]), sys.argv[3:]
+    repo, packages = Path(sys.argv[1]).resolve(), sys.argv[3:]
     mistakes = json.loads(Path(sys.argv[2]).read_text())
-    code, out = go_test(repo, packages)
+    with tempfile.TemporaryDirectory(prefix="mistake-") as tmp:
+        code, out = go_test(copy_of(repo, tmp), packages)
     if code != 0:
         sys.exit("The tests have to pass before any mistake:\n" + out)
     bad = 0
