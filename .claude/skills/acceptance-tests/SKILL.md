@@ -66,7 +66,11 @@ Done when each mistake is noticed or explained. Both numbers go into the PR desc
 
 The code starts when all three are there: the approval of the tests, the owner's word that they
 are right, and the line. The line alone is not the owner's decision. And the locked tests are the
-approved ones: `git diff <approved SHA> -- tests/acceptance/<milestone>` shows nothing.
+approved ones. Both show nothing:
+
+- `git diff <approved SHA> -- tests/acceptance/<milestone>`
+- `git status --short --ignored -- tests/acceptance/<milestone>`: go also runs a new test file
+  that git does not know yet.
 
 ## 6. After the lock
 

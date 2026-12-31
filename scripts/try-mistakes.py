@@ -30,11 +30,6 @@ def go(folder, *args):
     return subprocess.run(["go", *args], cwd=folder, env=env, capture_output=True, text=True)
 
 
-def go_test(folder, packages):
-    r = go(folder, "test", "-failfast", "-timeout=120s", *packages)
-    return r.returncode, r.stdout + r.stderr
-
-
 def outside(copy, packages):
     """Returns what is wrong if go would test something that is not in the copy."""
     r = go(copy, "list", "-f", "{{.Dir}}", *packages)
@@ -42,6 +37,14 @@ def outside(copy, packages):
         return r.stderr
     folders = r.stdout.splitlines()
     return "\n".join(f for f in folders if not Path(f).resolve().is_relative_to(copy)) or ("" if folders else "no package")
+
+
+def go_test(copy, packages):
+    """Tests only what is in the copy. A mistake can change where a package is, so this looks each time."""
+    if why := outside(copy, packages):
+        return None, "These packages are not in the copy:\n" + why
+    r = go(copy, "test", "-failfast", "-timeout=120s", *packages)
+    return r.returncode, r.stdout + r.stderr
 
 
 def copy_of(repo, tmp):
@@ -65,6 +68,8 @@ def attempt(repo, packages, mistake):
             return "NOT TRIED", f'"old" is there {n} times'
         file.write_text(text.replace(mistake["old"], mistake["new"]))
         code, out = go_test(copy, packages)
+    if code is None:
+        return "NOT TRIED", out
     if code == 0:
         return "SURVIVES", ""
     failed = sorted(set(re.findall(r"^--- FAIL: (\S+)", out, re.M)))
@@ -79,10 +84,9 @@ def main():
     repo, packages = Path(sys.argv[1]).resolve(), sys.argv[3:]
     mistakes = json.loads(Path(sys.argv[2]).read_text())
     with tempfile.TemporaryDirectory(prefix="mistake-") as tmp:
-        copy = copy_of(repo, tmp)
-        if why := outside(copy, packages):
-            sys.exit("These packages are not in the copy:\n" + why)
-        code, out = go_test(copy, packages)
+        code, out = go_test(copy_of(repo, tmp), packages)
+    if code is None:
+        sys.exit(out)
     if code != 0:
         sys.exit("The tests have to pass before any mistake:\n" + out)
     bad = 0
