@@ -256,9 +256,10 @@ const address = "127.0.0.1:8080"
 // as a program that is no browser.
 type browser struct {
 	*world
-	site    http.Handler
-	host    string
-	cookies map[string]string
+	site     http.Handler
+	host     string
+	cookies  map[string]string
+	filtered string // a list with a filter, which the owner has opened on this site
 }
 
 // visitor returns a browser that is not logged in.
@@ -278,6 +279,7 @@ func (w *world) owner() *browser {
 	if a := b.login(w.key()); a.code != http.StatusSeeOther || len(b.cookies) == 0 {
 		w.t.Fatalf("log-in with the right key: %d, %d cookies", a.code, len(b.cookies))
 	}
+	b.filtered, _ = b.choose("text", "SECRET")
 	return b
 }
 

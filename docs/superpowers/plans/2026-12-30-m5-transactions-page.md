@@ -121,7 +121,7 @@ type Options struct {
 | Address | What |
 |---|---|
 | `GET /` | goes to `/transactions` |
-| `GET /transactions?period=2026-12&show=check&yen=none&filter=…` | V6. `filter` is a random number for category, account, and text. A value that does not exist is an error (400), not an empty list |
+| `GET /transactions?period=2026-12&show=check&yen=none&filter=…` | V6. `filter` is a random number for category, account, and text. A value that does not exist is an error (400), not an empty list. A number that kv does not know any more is a page (404) that leads back to the list |
 | `POST /filter` | keeps category, account, and text in memory, then to the list with their number. Changes no data |
 | `POST /transactions/{id}/checked`, `/totals`, `/category` | one change, then back to the same list |
 | `POST /undo` | takes one category change back, by its random number. Only the last one is known |

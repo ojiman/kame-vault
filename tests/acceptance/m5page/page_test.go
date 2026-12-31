@@ -249,7 +249,7 @@ func TestSimilarCategories(t *testing.T) {
 }
 
 func TestTotals(t *testing.T) {
-	b := newWorld(t,
+	w := newWorld(t,
 		tx{Day: "2026-12-20", Text: "shop", Amount: -1500, Category: "食費"},
 		tx{Day: "2026-12-19", Text: "other shop", Amount: -20},
 		tx{Day: "2026-12-18", Text: "left out", Amount: -4000, Category: "食費", Flag: "out"},
@@ -260,7 +260,15 @@ func TestTotals(t *testing.T) {
 		tx{Day: "2026-12-14", Text: "book", Amount: -1250, Account: "umi_dollar", Currency: "USD", Category: "食費"},
 		tx{Day: "2026-12-13", Text: "song", Amount: -99, Account: "umi_dollar", Currency: "USD"},
 		tx{Day: "2026-11-24", Text: "older song", Amount: -5, Account: "umi_dollar", Currency: "USD"},
-	).owner()
+		tx{Day: "2026-10-05", Text: "with a rate", Amount: -1000, Account: "umi_dollar", Currency: "USD"},
+		tx{Day: "2026-10-05", Text: "without a rate", Amount: -700, Account: "umi_dollar", Currency: "USD"},
+	)
+	// No command stores exchange rates yet. The yen amount is what counts, not the currency.
+	w.database(func(db *sql.DB) error {
+		_, err := db.Exec("UPDATE transactions SET amount_jpy = -1503 WHERE description = 'with a rate'")
+		return err
+	})
+	b := w.owner()
 	check := func(p *page, rows, out, in, noYen int) {
 		t.Helper()
 		for name, want := range map[string]int{"rows": rows, "out": out, "in": in, "no-yen": noYen} {
@@ -296,6 +304,9 @@ func TestTotals(t *testing.T) {
 	older := b.open("/transactions?period=2026-11")
 	check(older, 1, 0, 0, 1)
 	noYen(older).want("older song")
+	converted := b.open("/transactions?period=2026-10")
+	check(converted, 2, 1503, 0, 1)
+	noYen(converted).want("without a rate")
 }
 
 // Browsers keep addresses and titles, and some send them to an account on the internet.
@@ -340,11 +351,28 @@ func TestAddresses(t *testing.T) {
 		}
 	}
 
-	// The number says nothing about the filter, and nobody can guess it.
-	same := func(b *browser) string { location, _ := b.choose("text", "Aoba"); return number(t, location) }
-	one, two := same(b), same(newWorld(t, rows...).owner())
-	if one == two || len(one) < 16 {
-		t.Errorf("the numbers of a filter: %q, %q", one, two)
+	// The number says nothing about the filter, also not in another form, and nobody can
+	// guess it. After another start, the same filter has a number with nothing in common.
+	// And all numbers are equally long, however long the text is.
+	other := newWorld(t, rows...).owner()
+	one := number(t, b.filtered)
+	if len(one) < 16 || len(one) > 64 {
+		t.Errorf("the number of a filter has %d characters", len(one))
+	}
+	for _, filters := range [][]string{{"text", "Clinic Aoba"}, {"category", "食費/外食"}, {"account", "kumo_bank"},
+		{"text", "Clinic Aoba", "category", "食費/外食", "account", "kumo_bank"}, {"text", strings.Repeat("Clinic Aoba ", 40)}} {
+		here, _ := b.choose(filters...)
+		there, _ := other.choose(filters...)
+		x, y := number(t, here), number(t, there)
+		if len(x) != len(one) || len(y) != len(one) {
+			t.Errorf("%.40q: the numbers have %d and %d characters, others have %d", filters, len(x), len(y), len(one))
+		}
+		for i := 0; i+8 <= len(x); i++ {
+			if strings.Contains(y, x[i:i+8]) {
+				t.Errorf("%.40q: the numbers %q and %q have a part in common", filters, x, y)
+				break
+			}
+		}
 	}
 
 	// kv does not know a number any more. It must not show the list without the filter.

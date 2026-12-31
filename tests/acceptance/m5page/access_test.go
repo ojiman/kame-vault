@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"io"
 	"maps"
 	"net"
@@ -40,7 +42,11 @@ func closed(t *testing.T, b *browser) {
 	t.Helper()
 	cookies := maps.Clone(b.cookies)
 	filter := url.Values{"period": {"2026-12"}, "category": {""}, "account": {"kumo_bank"}, "text": {"SECRET"}}
-	for _, target := range []string{"/", "/transactions", "/transactions?period=2026-12", "/transactions?yen=none", "/nothing"} {
+	targets := []string{"/", "/transactions", "/transactions?period=2026-12", "/transactions?yen=none", "/nothing"}
+	if b.filtered != "" {
+		targets = append(targets, b.filtered, b.filtered+"&yen=none")
+	}
+	for _, target := range targets {
 		a := b.as(cookies).get(target)
 		noData(t, "GET "+target, a)
 		if a.code != http.StatusSeeOther || a.location != "/login" {
@@ -68,7 +74,14 @@ func opened(t *testing.T, b *browser) {
 }
 
 func TestOnlyWithASession(t *testing.T) {
-	t.Run("never logged in", func(t *testing.T) { closed(t, newWorld(t, secret).visitor()) })
+	t.Run("never logged in", func(t *testing.T) {
+		closed(t, newWorld(t, secret).visitor())
+		b := newWorld(t, secret).owner()
+		closed(t, b.as(map[string]string{})) // but the owner is
+		if a := b.get(b.filtered); a.code != http.StatusOK || !strings.Contains(a.body, "SECRET SHOP") {
+			t.Errorf("the list with a filter does not open for the owner: status %d", a.code)
+		}
+	})
 	t.Run("made-up cookie", func(t *testing.T) {
 		b := newWorld(t, secret).owner()
 		opened(t, b)
@@ -191,10 +204,24 @@ func TestLogIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if bytes.Contains(data, []byte(key)) || bytes.Contains(data, []byte(c.Value)) {
-			t.Errorf("%s has the key or a session", filepath.Base(f))
+		for _, private := range append(forms(key), forms(c.Value)...) {
+			if bytes.Contains(data, private) {
+				t.Errorf("%s has the key or a session", filepath.Base(f))
+			}
 		}
 	}
+}
+
+// forms returns a secret as text, and as the bytes that the text can stand for.
+func forms(s string) [][]byte {
+	out := [][]byte{[]byte(s)}
+	for _, decode := range []func(string) ([]byte, error){hex.DecodeString, base64.RawURLEncoding.DecodeString,
+		base64.URLEncoding.DecodeString, base64.RawStdEncoding.DecodeString, base64.StdEncoding.DecodeString} {
+		if b, err := decode(s); err == nil {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 func TestKeyFile(t *testing.T) {
@@ -306,7 +333,7 @@ func TestHost(t *testing.T) {
 		for _, cookies := range []map[string]string{b.cookies, {}} {
 			other := b.as(cookies)
 			other.host = host
-			for _, a := range []answer{other.get("/transactions"), other.get("/login"), other.login(w.key())} {
+			for _, a := range []answer{other.get("/transactions"), other.get(b.filtered), other.get("/login"), other.login(w.key())} {
 				noData(t, "host "+host, a)
 				if a.code < 400 || a.code > 499 || len(a.cookies) > 0 {
 					t.Errorf("host %q: status %d, %d cookies", host, a.code, len(a.cookies))
@@ -386,6 +413,13 @@ func TestServe(t *testing.T) {
 		_, stdout, stderr := s.stop()
 		t.Fatalf("kv serve does not say its address: %q %q", stdout, stderr)
 	}
+	// It listens where it says, and not on the network as well.
+	for _, ip := range networkAddresses() {
+		if c, err := net.DialTimeout("tcp", net.JoinHostPort(ip, s.url[strings.LastIndex(s.url, ":")+1:]), 2*time.Second); err == nil {
+			c.Close()
+			t.Error("kv serve answers on a network address of this computer")
+		}
+	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -436,6 +470,18 @@ func TestServe(t *testing.T) {
 	}
 }
 
+// networkAddresses returns the addresses by which other computers reach this one.
+func networkAddresses() []string {
+	var out []string
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if ip, ok := a.(*net.IPNet); ok && !ip.IP.IsLoopback() && !ip.IP.IsLinkLocalUnicast() {
+			out = append(out, ip.IP.String())
+		}
+	}
+	return out
+}
+
 // Plain HTTP is only for this computer.
 func TestServeOnlyOnThisComputer(t *testing.T) {
 	w := newWorld(t, secret)
@@ -468,11 +514,8 @@ func TestServeOnlyOnThisComputer(t *testing.T) {
 	for _, addr := range public {
 		bad[addr] = addr
 	}
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if ip, ok := a.(*net.IPNet); ok && !ip.IP.IsLoopback() && !ip.IP.IsLinkLocalUnicast() {
-			bad[net.JoinHostPort(ip.IP.String(), "0")] = "a network address of this computer"
-		}
+	for _, ip := range networkAddresses() {
+		bad[net.JoinHostPort(ip, "0")] = "a network address of this computer"
 	}
 	for addr, name := range bad {
 		s := w.serve("--addr", addr)
