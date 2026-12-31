@@ -80,6 +80,9 @@ stands in the input line, send Enter again.
 three minutes. **The pane is where the result is**: only an approval gets to GitHub, so waiting
 for a comment there misses every review with a P1.
 
+A permission prompt can also come up now. It looks like waiting, but nothing goes on until the
+owner has answered it, so tell them.
+
 Done when Codex is idle again and its answer to this round is there. If the answer does not name
 the SHA, ask for it before you use the result.
 
@@ -87,8 +90,9 @@ the SHA, ask for it before you use the result.
 
 - **Approved**: the answer **in the pane** says so, and the comment in
   `gh pr view <n> --json headRefOid,comments` has the same result, SHA, and scope. All agents
-  post with the same GitHub account, so a comment alone proves nothing. The SHA is the head
-  now, and `gh pr checks <n>` is green.
+  post with the same GitHub account, so a comment alone proves nothing. The scope covers all
+  that you asked for: an approval of the tests is none of the code. The SHA is the head now,
+  and `gh pr checks <n>` is green.
 - **Findings**: check each one against the code and the design before you change anything.
   Look for other cases of the same kind. If the same kind comes back in the next round, the
   approach is wrong: replace it, instead of adding one more case.
