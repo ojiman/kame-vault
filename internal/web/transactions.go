@@ -17,8 +17,7 @@ import (
 // asks to choose the filters again.
 const maxFilters = 10000
 
-// noCategory is how the page calls a row without a category. If the user has a category of
-// this name, that one is meant.
+// noCategory is how the page calls a row without a category. No category can have this name.
 const noCategory = "未分類"
 
 // choice is an <option>.

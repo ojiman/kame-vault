@@ -152,3 +152,21 @@ func TestFiltersDoNotFillTheMemory(t *testing.T) {
 		t.Errorf("%d filters, the last one is there: %t", len(s.filters), ok)
 	}
 }
+
+// A new import can take away the only reason of a checked row. The user can still take the
+// check back.
+func TestCheckedWithoutAReason(t *testing.T) {
+	for _, c := range []struct {
+		row  row
+		form bool
+	}{{row{Checked: true}, true}, {row{}, false}, {row{Reasons: []reason{{"new", "初めての店"}}}, true}} {
+		var page strings.Builder
+		if err := templates.ExecuteTemplate(&page, "transactions.html", listPage{Rows: []row{c.row}}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(page.String(), `action="/transactions/0/checked"`) != c.form ||
+			strings.Contains(page.String(), `name="to" value="no"><button class="plain">確認済み`) != c.row.Checked {
+			t.Errorf("%+v: not the right form", c.row)
+		}
+	}
+}

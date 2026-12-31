@@ -55,7 +55,7 @@
 <td class="n{{if .MoneyOut}} out{{end}}" data-field="amount">{{.Amount}}</td>
 <td class="account" data-field="account">{{.Account}}</td>
 <td class="category" data-field="category"><form method="post" action="/transactions/{{.ID}}/category">{{template "place" $.Place}}<select name="category" aria-label="この明細のカテゴリ" required>{{if not .Category}}<option value="" selected="">-</option>{{end}}{{range $.Tree}}<option value="{{.Value}}"{{if eq .Value $row.Category}} selected=""{{end}}>{{.Text}}</option>{{end}}</select> <button class="plain">変更</button></form></td>
-<td class="check">{{if .Reasons}}<form method="post" action="/transactions/{{.ID}}/checked" data-field="checked" data-value="{{if .Checked}}yes{{else}}no{{end}}">{{template "place" $.Place}}<input type="hidden" name="to" value="{{if .Checked}}no{{else}}yes{{end}}">{{if .Checked}}<button class="plain">確認済み(戻す)</button>{{else}}<button>確認済みにする</button>{{end}}</form>{{end}}</td>
+<td class="check">{{if or .Reasons .Checked}}<form method="post" action="/transactions/{{.ID}}/checked"{{if .Reasons}} data-field="checked" data-value="{{if .Checked}}yes{{else}}no{{end}}"{{end}}>{{template "place" $.Place}}<input type="hidden" name="to" value="{{if .Checked}}no{{else}}yes{{end}}">{{if .Checked}}<button class="plain">確認済み(戻す)</button>{{else}}<button>確認済みにする</button>{{end}}</form>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>

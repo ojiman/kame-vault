@@ -55,8 +55,8 @@ func newCategories(tree []majorCategory, sources map[string]map[string]string, c
 			problem("categories: a name is empty, or starts or ends with a space: %q", full)
 		case strings.Contains(name, "/"):
 			problem("categories: a name cannot have a slash: %q", name)
-		case full == "none":
-			problem(`categories: "none" means uncategorized, so it cannot be a name`)
+		case full == "none" || full == "未分類":
+			problem("categories: %q means uncategorized, so it cannot be a name", full)
 		case slices.Contains(c.Tree, full):
 			problem("categories: %q is there twice", full)
 		}

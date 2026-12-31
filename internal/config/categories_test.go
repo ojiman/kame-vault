@@ -8,14 +8,15 @@ import (
 // All problems are listed at once, with the name that is wrong.
 func TestCategoryProblems(t *testing.T) {
 	_, err := parse([]byte(`{
-		"categories": [{"name": "Food", "minor": ["Out ", "Out/Lunch"]}, {"name": " "}],
+		"categories": [{"name": "Food", "minor": ["Out ", "Out/Lunch"]}, {"name": " "}, {"name": "none"}, {"name": "未分類"}],
 		"source_categories": {"mf_me": {"A/B": "Food/Cafe"}},
 		"category_changes": {"Old": "Food/Gone"}
 	}`))
 	if err == nil {
 		t.Fatal("not refused")
 	}
-	for _, want := range []string{`"Food/Out "`, `"Out/Lunch"`, `" "`, `"A/B": there is no category "Food/Cafe"`, `no category "Food/Gone"`} {
+	for _, want := range []string{`"Food/Out "`, `"Out/Lunch"`, `" "`, `"A/B": there is no category "Food/Cafe"`, `no category "Food/Gone"`,
+		`"none" means uncategorized`, `"未分類" means uncategorized`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%s is missing in:\n%v", want, err)
 		}
