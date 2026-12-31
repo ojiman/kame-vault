@@ -73,6 +73,70 @@ func TestAround(t *testing.T) {
 	}
 }
 
+// After a change of kv.json nothing goes on, also not a log-in: it would store a session.
+func TestLogInWithChangedSettings(t *testing.T) {
+	s := newTestSite(t)
+	key, err := readKey(s.store.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.store.Dir(), config.FileName), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []*http.Request{
+		httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/login", strings.NewReader(url.Values{"key": {key}}.Encode())),
+		httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/logout", nil),
+		httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/login", nil),
+	} {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		s.handler().ServeHTTP(w, r)
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Set-Cookie") != "" || !strings.Contains(w.Body.String(), "kv.json") {
+			t.Errorf("%s %s: status %d, cookie %t", r.Method, r.URL.Path, w.Code, w.Header().Get("Set-Cookie") != "")
+		}
+	}
+	w := httptest.NewRecorder()
+	s.handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/static/kv.css", nil))
+	if w.Code != http.StatusOK {
+		t.Errorf("the style of the page that says it: status %d", w.Code)
+	}
+}
+
+// Only "show all" ends the list of rows without a yen amount.
+func TestNoYenStays(t *testing.T) {
+	s := newTestSite(t)
+	post := func(form url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/filter", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		s.filter(w, r)
+		return w
+	}
+	w := post(url.Values{"account": {"my_bank"}, "period": {"2026-11"}, "yen": {"none"}})
+	to, err := url.Parse(w.Header().Get("Location"))
+	if err != nil || to.Query().Get("yen") != "none" || to.Query().Get("filter") == "" {
+		t.Errorf("status %d, to %q", w.Code, w.Header().Get("Location"))
+	}
+	if w := post(url.Values{"yen": {"x"}}); w.Code != http.StatusBadRequest {
+		t.Errorf("a wrong value: status %d", w.Code)
+	}
+	for _, only := range []bool{true, false} {
+		p, err := s.listPage(store.Filter{Period: pluginkit.Period{Year: 2026, Month: 11}, NoYen: only}, "",
+			[]pluginkit.Period{{Year: 2026, Month: 12}, {Year: 2026, Month: 11}, {Year: 2026, Month: 10}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page strings.Builder
+		if err := templates.ExecuteTemplate(&page, "transactions.html", p); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(p.Older, "yen=none") != only || strings.Contains(p.Newer, "yen=none") != only ||
+			strings.Contains(page.String(), `type="hidden" name="yen" value="none"`) != only || strings.Contains(p.AllLink, "yen") {
+			t.Errorf("only rows without yen %t: older %q, newer %q, all %q", only, p.Older, p.Newer, p.AllLink)
+		}
+	}
+}
+
 // kv can run for months.
 func TestFiltersDoNotFillTheMemory(t *testing.T) {
 	s := &site{filters: map[string]store.Filter{}}

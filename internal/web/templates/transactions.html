@@ -10,6 +10,7 @@
 <h1>明細</h1>
 {{if .Empty}}<p>まだ明細がありません。ターミナルで <code>kv import</code> を実行すると、ここに表示されます。</p>{{end}}
 <form class="filters" method="post" action="/filter">
+{{if .OnlyNoYen}}<input type="hidden" name="yen" value="none">{{end}}
 <span class="period">
 {{if .Older}}<a href="{{.Older}}" aria-label="前の月">‹</a>{{end}}
 <select name="period" aria-label="月">{{template "options" .Periods}}</select>

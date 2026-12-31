@@ -3,6 +3,8 @@ package store
 import (
 	"cmp"
 	"database/sql"
+	"errors"
+	"math"
 	"slices"
 	"strings"
 
@@ -24,6 +26,8 @@ type List struct {
 	Out, In int64 // yen
 	NoYen   int
 }
+
+var errTooLarge = errors.New("the rows add up to more than fits")
 
 // Periods returns the periods that have transactions, the newest first.
 func (s *Store) Periods() ([]pluginkit.Period, error) {
@@ -56,8 +60,14 @@ func (s *Store) List(f Filter) (List, error) {
 			l.NoYen++
 		case t.IsTransfer || !t.IncludeInTotals:
 		case *t.AmountJPY < 0:
+			if l.Out > math.MaxInt64+*t.AmountJPY {
+				return List{}, errTooLarge
+			}
 			l.Out -= *t.AmountJPY
 		default:
+			if l.In > math.MaxInt64-*t.AmountJPY {
+				return List{}, errTooLarge
+			}
 			l.In += *t.AmountJPY
 		}
 	}

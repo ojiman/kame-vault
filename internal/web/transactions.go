@@ -72,21 +72,30 @@ func (s *site) transactions(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, http.StatusBadRequest)
 		return
 	}
-	list, err := s.store.List(f)
+	p, err := s.listPage(f, number, periods)
 	if err != nil {
 		s.problem(w, http.StatusInternalServerError)
 		return
 	}
+	s.render(w, http.StatusOK, "transactions.html", p)
+}
 
+// listPage makes the page of a filter. The number is the one of the filter, or empty, and
+// periods are all that have rows.
+func (s *site) listPage(f store.Filter, number string, periods []pluginkit.Period) (listPage, error) {
+	list, err := s.store.List(f)
+	if err != nil {
+		return listPage{}, err
+	}
 	p := listPage{Text: f.Text, NoYen: list.NoYen, OnlyNoYen: f.NoYen, Empty: len(periods) == 0,
 		NoYenLink: address(f.Period, number, true), AllLink: address(f.Period, number, false)}
 	if !p.Empty {
 		older, newer := around(periods, f.Period)
 		if older != nil {
-			p.Older = address(*older, number, false)
+			p.Older = address(*older, number, f.NoYen)
 		}
 		if newer != nil {
-			p.Newer = address(*newer, number, false)
+			p.Newer = address(*newer, number, f.NoYen)
 		}
 		if !slices.Contains(periods, f.Period) {
 			periods = append([]pluginkit.Period{f.Period}, periods...)
@@ -108,8 +117,7 @@ func (s *site) transactions(w http.ResponseWriter, r *http.Request) {
 	for _, t := range list.Rows {
 		x, err := newRow(t, names[t.Account])
 		if err != nil {
-			s.problem(w, http.StatusInternalServerError)
-			return
+			return listPage{}, err
 		}
 		p.Rows = append(p.Rows, x)
 	}
@@ -117,11 +125,7 @@ func (s *site) transactions(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		p.In, err = amountText(pluginkit.Money{Minor: list.In, Currency: "JPY"})
 	}
-	if err != nil {
-		s.problem(w, http.StatusInternalServerError)
-		return
-	}
-	s.render(w, http.StatusOK, "transactions.html", p)
+	return p, err
 }
 
 // around returns the nearest periods with rows before and after p, or nil. The newest
@@ -211,6 +215,10 @@ func (s *site) filter(w http.ResponseWriter, r *http.Request) {
 		period, err := pluginkit.ParsePeriod(text)
 		known = known && err == nil
 		q.Set("period", period.String())
+	}
+	if yen := r.PostForm.Get("yen"); yen != "" {
+		known = known && yen == "none"
+		q.Set("yen", "none")
 	}
 	if !known {
 		s.problem(w, http.StatusBadRequest)

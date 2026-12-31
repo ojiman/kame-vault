@@ -94,6 +94,6 @@ func (s *site) problem(w http.ResponseWriter, code int) {
 		http.StatusForbidden:           "この要求は受け付けられません。",
 		http.StatusNotFound:            "見つかりません。kv を起動し直した後は、絞り込みの条件をもう一度選んでください。",
 		http.StatusServiceUnavailable:  "kv.json が変更されました。kv serve を起動し直してください。",
-		http.StatusInternalServerError: "データを読み書きできませんでした。",
+		http.StatusInternalServerError: "表示できませんでした。データを読み書きできないか、合計が大きすぎます。",
 	}[code])
 }

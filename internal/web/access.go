@@ -20,7 +20,8 @@ func hash(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// guard is around everything: it stops other hosts and other sites (design §10.2, §10.3).
+// guard is around everything: it stops other hosts, other sites, and everything after a
+// change of kv.json (design §10.2, §10.3).
 func (s *site) guard(next http.Handler) http.Handler {
 	next = http.NewCrossOriginProtection().Handler(next) // refuses with 403
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +30,11 @@ func (s *site) guard(next http.Handler) http.Handler {
 			"default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 		if !slices.Contains(s.hosts, r.Host) {
 			s.problem(w, http.StatusForbidden)
+			return
+		}
+		// Also a log-in, because it stores a session. The style is for the page that says it.
+		if !strings.HasPrefix(r.URL.Path, "/static/") && s.settings() != nil {
+			s.problem(w, http.StatusServiceUnavailable)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
@@ -44,8 +50,6 @@ func (s *site) ownerOnly(next http.Handler) http.Handler {
 			s.problem(w, http.StatusInternalServerError)
 		case !ok:
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
-		case s.settings() != nil:
-			s.problem(w, http.StatusServiceUnavailable)
 		default:
 			next.ServeHTTP(w, r)
 		}
