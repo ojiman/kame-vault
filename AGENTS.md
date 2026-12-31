@@ -41,8 +41,9 @@ with `git config core.hooksPath .githooks`; agents may not change it.
 - Product design: `docs/superpowers/specs/2026-12-19-product-design.md`.
   Change behavior there first, by PR.
 - Reviews follow `REVIEW.md`: another agent approves the latest commit, and only
-  the owner merges. The owner does not read code: fill in the PR template so that
-  they can decide from it alone (`REVIEW.md`, "What the owner gets").
+  the owner merges. The owner does not read code: they decide from the reviewer's
+  summary. The PR description says the same for the public (`REVIEW.md`, "What the
+  owner gets").
 - Only the owner answers when an agent asks for permission to do something. If
   another agent's terminal pane shows such a question, send nothing to it: stop,
   and tell the owner. Normal messages to an agent that waits for input, such as a
