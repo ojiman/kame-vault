@@ -35,12 +35,14 @@
       "Edit(/tests/acceptance/m2import/**)",
       "Edit(/tests/acceptance/m2migrate/**)",
       "Edit(/tests/acceptance/m3categories/**)",
-      "Edit(/tests/acceptance/m4card/**)"
+      "Edit(/tests/acceptance/m4card/**)",
+      "Edit(/tests/acceptance/m5page/**)"
     ]
   },
   "sandbox": {
     "enabled": true,
     "network": {
+      "allowLocalBinding": true,
       "allowedDomains": [
         "proxy.golang.org",
         "sum.golang.org",

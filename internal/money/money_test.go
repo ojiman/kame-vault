@@ -30,3 +30,19 @@ func TestToJPYNeedsARate(t *testing.T) {
 		}
 	}
 }
+
+func TestFormat(t *testing.T) {
+	for want, m := range map[string]pluginkit.Money{
+		"0 JPY":                          {Minor: 0, Currency: "JPY"},
+		"-500 JPY":                       {Minor: -500, Currency: "JPY"},
+		"1,234,567 JPY":                  {Minor: 1234567, Currency: "JPY"},
+		"-123,456 JPY":                   {Minor: -123456, Currency: "JPY"},
+		"-0.05 USD":                      {Minor: -5, Currency: "USD"},
+		"12,345.60 USD":                  {Minor: 1234560, Currency: "USD"},
+		"-9,223,372,036,854,775,808 JPY": {Minor: -1 << 63, Currency: "JPY"},
+	} {
+		if got, err := Format(m); err != nil || got != want {
+			t.Errorf("got %q, %v, want %q", got, err, want)
+		}
+	}
+}

@@ -56,6 +56,7 @@ type Store struct {
 	db   *sql.DB
 	rule period.Rule
 
+	accounts    []config.Account
 	migration   config.Migration
 	categories  config.Categories
 	fingerprint string // of the kv.json that the settings above come from
@@ -90,7 +91,8 @@ func Open(dataDir string, cfg *config.Config) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 
-	s := &Store{dir: dir, db: db, rule: cfg.Period, migration: cfg.Migration, categories: cfg.Categories, fingerprint: cfg.Fingerprint}
+	s := &Store{dir: dir, db: db, rule: cfg.Period, accounts: cfg.Accounts,
+		migration: cfg.Migration, categories: cfg.Categories, fingerprint: cfg.Fingerprint}
 	err = s.inTx(func(tx *sql.Tx) error {
 		if err := migrate(tx); err != nil {
 			return err
@@ -109,6 +111,12 @@ func (s *Store) Close() error { return s.db.Close() }
 
 // Dir returns the data folder.
 func (s *Store) Dir() string { return s.dir }
+
+// Accounts returns the accounts of the user in the order of kv.json.
+func (s *Store) Accounts() []config.Account { return s.accounts }
+
+// CategoryTree returns all categories, each major one before its minor ones.
+func (s *Store) CategoryTree() []string { return s.categories.Tree }
 
 // inTx runs f in one database transaction and commits it if f returns nil.
 func (s *Store) inTx(f func(tx *sql.Tx) error) error {

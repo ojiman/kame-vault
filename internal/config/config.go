@@ -29,6 +29,7 @@ type Config struct {
 	Period      period.Rule
 	Migration   Migration
 	Categories  Categories
+	Check       Check
 	Fingerprint string // changes with every change of the file
 
 	path string // empty if it was not read from a file
@@ -59,6 +60,15 @@ type Migration struct {
 func (m Migration) CutoverDate() (pluginkit.Date, error) {
 	return m.MEPeriod.Start(m.Cutover.Next())
 }
+
+// Check says which spending the user wants to check (design §6.9).
+type Check struct {
+	From        *pluginkit.Date // nil = the cutover date, if there is one
+	LargeAmount int64           // yen
+}
+
+// HasCheckDate says if it is known from when on the user wants to check spending.
+func (c *Config) HasCheckDate() bool { return c.Check.From != nil || c.Migration.Cutover != nil }
 
 // AccountRef says which account a plugin means by a name in its files.
 type AccountRef struct {
@@ -132,6 +142,10 @@ func parse(data []byte) (*Config, error) {
 		Categories       []majorCategory              `json:"categories"`
 		SourceCategories map[string]map[string]string `json:"source_categories"`
 		CategoryChanges  map[string]string            `json:"category_changes"`
+		Check            struct {
+			From        *string `json:"from"`
+			LargeAmount *int64  `json:"large_amount"`
+		} `json:"check"`
 	}
 	file.Period.StartDay, file.Period.Shift = 1, "none"
 
@@ -230,6 +244,20 @@ func parse(data []byte) (*Config, error) {
 			problem("migration.cutover: %w", err)
 		}
 	}
+	check := Check{LargeAmount: 10000}
+	if from := file.Check.From; from != nil {
+		date, err := pluginkit.ParseDate(*from, "2006-01-02")
+		if err != nil {
+			problem("check.from is not a date in the form YYYY-MM-DD")
+		}
+		check.From = &date
+	}
+	if n := file.Check.LargeAmount; n != nil {
+		if *n < 1 {
+			problem("check.large_amount must be 1 or more")
+		}
+		check.LargeAmount = *n
+	}
 	categories, err := newCategories(file.Categories, file.SourceCategories, file.CategoryChanges)
 	if err != nil {
 		errs = append(errs, err)
@@ -238,5 +266,5 @@ func parse(data []byte) (*Config, error) {
 		return nil, errors.Join(errs...)
 	}
 	return &Config{Accounts: file.Accounts, AccountRefs: file.AccountRefs, Period: rule,
-		Migration: migration, Categories: categories, Fingerprint: fingerprint(data)}, nil
+		Migration: migration, Categories: categories, Check: check, Fingerprint: fingerprint(data)}, nil
 }
