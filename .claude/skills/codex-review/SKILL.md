@@ -58,8 +58,8 @@ In the language of the review chat, in one paragraph:
   made-up data; do not open the data folder or the private repository
 - end the answer in the chat with the full SHA, what was reviewed, and approved or not, also
   when it is not approved
-- findings only in the chat; without a P1, a PR comment with `Approve: Yes`, the full SHA, and
-  what was reviewed
+- findings only in the chat; without a P1, a PR comment **in English** with `Approve: Yes`, the
+  full SHA, and what was reviewed
 
 ## 4. Send it
 
@@ -86,12 +86,23 @@ stands in the input line, send Enter again.
 
 ## 5. Wait for the answer
 
-`sleep 100` in the background, then read the pane with `rex capture`. A review takes one to
-three minutes. **The pane is where the result is**: only an approval gets to GitHub, so waiting
-for a comment there misses every review with a P1.
+Right after the Enter, in the background and as a call of its own:
 
-A permission prompt can also come up now. It looks like waiting, but nothing goes on until the
-owner has answered it, so tell them.
+`bash <full path of the repository>/.claude/hooks/wait-for-codex.sh <pane>`
+
+It looks at the pane every few seconds and prints only the last answer:
+
+- **Exit 0**: Codex has finished, and this is its answer.
+- **Exit 3**: Codex neither works nor has finished. Read the end of the pane that it printed. A
+  permission prompt is for the owner, so tell them. If the request still stands in the input
+  line, send Enter again.
+- **Exit 4**: still working after ten minutes. Start it again, and tell the owner.
+- **Exit 1**, `operation not permitted`: it ran in the sandbox. The owner has to allow it, with its
+  full path, in `excludedCommands` of `.claude/settings.local.json`. Until then: `sleep 100` in
+  the background, then `rex capture`.
+
+**The pane is where the result is**: only an approval gets to GitHub, so waiting for a comment
+there misses every review with a P1.
 
 Done when Codex is idle again and its answer to this round is there. If the answer does not name
 the SHA, ask for it before you use the result.
