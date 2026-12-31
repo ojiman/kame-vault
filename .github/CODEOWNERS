@@ -1,4 +1,5 @@
-# High-risk paths: the owner reads the diff of these (see REVIEW.md).
+# High-risk paths: a PR that touches one explains the risk to the owner, and the
+# reviewer checks that explanation too (see REVIEW.md).
 # They define the rules, checks, dependencies, and money handling that keep this
 # project safe. A PR that adds a new part of that kind adds its path here.
 /.github/           @ojiman

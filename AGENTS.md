@@ -41,8 +41,10 @@ with `git config core.hooksPath .githooks`; agents may not change it.
 - Product design: `docs/superpowers/specs/2026-12-19-product-design.md`.
   Change behavior there first, by PR.
 - Reviews follow `REVIEW.md`: another agent approves the latest commit, and only
-  the owner merges. Fill in the PR template so that the owner can decide from it.
-  For high-risk changes it names the parts of the diff the owner has to read.
+  the owner merges. The owner does not read code: fill in the PR template so that
+  they can decide from it alone (`REVIEW.md`, "What the owner gets").
+- Only the owner answers a permission prompt of an agent. Never send keys or text
+  to a prompt in the terminal pane of another agent: stop, and tell the owner.
 - New dependencies (`go.mod`) need the owner's approval, because few
   dependencies is a security goal of this project.
 - Commit with the GitHub noreply address of the owner, not a personal one

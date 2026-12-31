@@ -5,13 +5,15 @@ of this file on `main`, so that a PR cannot change the rules it is judged by.
 
 ## Who reviews what
 
-AI reviews the code. The owner decides direction and risk, and is responsible
-for what is merged. The agent that wrote a change never approves it.
+AI writes and reviews the code. **No person reads it before the merge.** The
+owner decides what the product should do and which risks to take, from the PR
+description, and is responsible for what is merged. The agent that wrote a
+change never approves it.
 
 | Change | AI reviewer | Owner |
 |---|---|---|
-| High risk: touches a path in `.github/CODEOWNERS`, or changes what data an AI may see, or how money or duplicates are handled | approves | reads the PR description **and the diff of those parts** |
-| Everything else | approves | reads the PR description |
+| High risk: touches a path in `.github/CODEOWNERS`, or changes what data an AI may see, or how money or duplicates are handled | approves the code **and the description** | answers the decisions in the PR description |
+| Everything else | approves the code | reads the PR description |
 
 The changed files decide the risk, not the author. If in doubt, it is high. A
 path counts if it is listed in `CODEOWNERS` on `main` or in the PR, so removing
@@ -26,7 +28,42 @@ The owner merges, when all of these are true:
 - The approval is real. All agents post with the owner's GitHub account, so the
   comment alone does not show who wrote it: the owner checks that the review
   chat says the same.
-- For high risk: the owner has read the diff of those parts.
+- For high risk: the owner has answered every decision in the PR description, and
+  the answers are written there.
+
+## What the owner gets
+
+For each high-risk change, the PR description says, in words that need no
+knowledge of the code:
+
+- **What changes** for the person who uses kv.
+- **What can go wrong**, and how bad that is.
+- **What prevents it**, and which test shows that.
+- **What risk stays.**
+- **The decision**, if there is one: the options, what each costs, and what the
+  author recommends. It is only a decision if another answer would change the
+  PR. Otherwise write "No decision".
+
+Never ask the owner to read a file or a diff.
+
+## What the reviewer checks besides the code
+
+Nobody else notices if these are wrong:
+
+- **The description is true and complete.** Compare it with the whole diff. A
+  wrong statement, or a high-risk change, a risk, or a decision that is not
+  there, is a P1: the owner would decide on a wrong basis. After the approval,
+  only the owner's answers are added to it.
+- **The tests prove what the owner approved.** Go through the list of tests in
+  the plan, and the parts of the design that the PR touches. For each item, find
+  the test that fails if kv does it wrong. An item without one is a P1.
+- **Locked tests are as the owner locked them.** Compare `tests/acceptance/`
+  with the commit that locked them, not only with `main`: a PR can lock tests
+  and change them later. A change that the owner did not agree to is a P1.
+
+Two agents can miss the same mistake. So amounts are also checked against
+something that is not our code: `kv verify` compares with the export of Money
+Forward ME, and card rows are compared with the final file of the card company.
 
 ## The worst failures
 

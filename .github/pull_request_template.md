@@ -1,12 +1,14 @@
 ## What and why
 
-## Decisions to check
-
-<!-- Choices the owner may disagree with, and what each costs if wrong. -->
-
 ## Risk
 
-<!-- High or normal, by REVIEW.md. If high: which files the owner should read, and what to look for. -->
+<!-- High or normal, by REVIEW.md. If high, for each change, in words that need no knowledge of the code:
+what changes for the user, what can go wrong, what prevents it (and which test shows that), what risk stays. -->
+
+## Decisions
+
+<!-- Only questions where another answer would change this PR: the options, what each costs, what you recommend.
+Add the owner's answer. If there are none: "No decision". -->
 
 ## How it was tested
 
