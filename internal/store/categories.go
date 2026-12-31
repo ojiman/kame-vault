@@ -59,37 +59,45 @@ func (s *Store) Review() (Review, error) {
 // it for the same shop, and fills the rows of that shop that have none. It returns
 // how many it filled.
 func (s *Store) Categorize(row int64, category string) (filled int, err error) {
+	c, err := s.ChangeCategory(row, category)
+	return c.Filled, err
+}
+
+// ChangeCategory is Categorize, and returns what is needed to take it back.
+func (s *Store) ChangeCategory(row int64, category string) (CategoryChange, error) {
+	c := CategoryChange{row: row}
 	if category != "" && !slices.Contains(s.categories.Tree, category) {
-		return 0, fmt.Errorf("there is no category %q. There are:\n%s", category, strings.Join(s.categories.Tree, "\n"))
+		return c, fmt.Errorf("there is no category %q. There are:\n%s", category, strings.Join(s.categories.Tree, "\n"))
 	}
-	err = s.inTxWithSettings(func(tx *sql.Tx) error {
-		var k shop
-		err := tx.QueryRow("SELECT account_id, shop FROM transactions WHERE id = ?", row).Scan(&k.account, &k.name)
+	err := s.inTxWithSettings(func(tx *sql.Tx) error {
+		err := tx.QueryRow("SELECT account_id, shop FROM transactions WHERE id = ?", row).Scan(&c.shop.account, &c.shop.name)
 		if errors.Is(err, sql.ErrNoRows) {
-			return errors.New("there is no such transaction")
+			return ErrNoRow
 		}
 		if err != nil {
 			return fmt.Errorf("database: %w", err)
+		}
+		if c.before, err = readShop(tx, c.shop, row); err != nil {
+			return err
 		}
 		if _, err := tx.Exec("UPDATE transactions SET category = nullif(?, ''), category_by = 'user' WHERE id = ?", category, row); err != nil {
 			return fmt.Errorf("database: %w", err)
 		}
-		switch {
-		case k.name == "":
-			return nil // rows without a description have nothing in common
-		case category == "":
-			_, err = tx.Exec("DELETE FROM learned_categories WHERE account_id = ? AND shop = ?", k.account, k.name)
-		default:
-			_, err = tx.Exec(`INSERT INTO learned_categories (account_id, shop, category) VALUES (?, ?, ?)
-				ON CONFLICT DO UPDATE SET category = excluded.category`, k.account, k.name, category)
+		if c.shop.name != "" { // rows without a description have nothing in common
+			if err := learn(tx, c.shop, category); err != nil {
+				return err
+			}
+			if c.Filled, err = updateCategories(tx, s.categories, "account_id = ? AND shop = ?", c.shop.account, c.shop.name); err != nil {
+				return err
+			}
 		}
-		if err != nil {
+		if err := tx.QueryRow("UPDATE settings SET category_changes = category_changes + 1 RETURNING category_changes").Scan(&c.number); err != nil {
 			return fmt.Errorf("database: %w", err)
 		}
-		filled, err = updateCategories(tx, s.categories, "account_id = ? AND shop = ?", k.account, k.name)
+		c.after, err = readShop(tx, c.shop, row)
 		return err
 	})
-	return filled, err
+	return c, err
 }
 
 // takeOverCategories moves renamed categories, works out all others again, and

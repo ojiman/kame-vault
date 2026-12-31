@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"embed"
 	"errors"
@@ -21,6 +22,13 @@ import (
 
 // FileName is the name of the database in the data folder.
 const FileName = "kv.sqlite"
+
+// Why a change of the user is refused.
+var (
+	ErrNoRow    = errors.New("there is no such transaction")
+	ErrTransfer = errors.New("a transfer is in no total")
+	ErrTooLate  = errors.New("something was changed since, so this cannot be taken back")
+)
 
 // Transaction is one stored transaction.
 type Transaction struct {
@@ -58,6 +66,7 @@ type Store struct {
 
 	accounts    []config.Account
 	migration   config.Migration
+	check       config.Check
 	categories  config.Categories
 	fingerprint string // of the kv.json that the settings above come from
 }
@@ -92,7 +101,7 @@ func Open(dataDir string, cfg *config.Config) (*Store, error) {
 	db.SetMaxOpenConns(1)
 
 	s := &Store{dir: dir, db: db, rule: cfg.Period, accounts: cfg.Accounts,
-		migration: cfg.Migration, categories: cfg.Categories, fingerprint: cfg.Fingerprint}
+		migration: cfg.Migration, check: cfg.Check, categories: cfg.Categories, fingerprint: cfg.Fingerprint}
 	err = s.inTx(func(tx *sql.Tx) error {
 		if err := migrate(tx); err != nil {
 			return err
@@ -118,9 +127,19 @@ func (s *Store) Accounts() []config.Account { return s.accounts }
 // CategoryTree returns all categories, each major one before its minor ones.
 func (s *Store) CategoryTree() []string { return s.categories.Tree }
 
+// LargeAmount is from how many yen on spending is to check (design §6.9).
+func (s *Store) LargeAmount() int64 { return s.check.LargeAmount }
+
 // inTx runs f in one database transaction and commits it if f returns nil.
-func (s *Store) inTx(f func(tx *sql.Tx) error) error {
-	tx, err := s.db.Begin()
+func (s *Store) inTx(f func(tx *sql.Tx) error) error { return s.inTxWith(nil, f) }
+
+// read runs f at one point in time. It does not wait for another kv that writes.
+func (s *Store) read(f func(tx *sql.Tx) error) error {
+	return s.inTxWith(&sql.TxOptions{ReadOnly: true}, f)
+}
+
+func (s *Store) inTxWith(o *sql.TxOptions, f func(tx *sql.Tx) error) error {
+	tx, err := s.db.BeginTx(context.Background(), o)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
@@ -263,16 +282,22 @@ func (s *Store) MEData() (MEData, error) {
 	return d, err
 }
 
-// SetIncludeInTotals is the user's decision to count a transaction or not.
+// SetIncludeInTotals is the user's decision to count a transaction or not. A transfer is in
+// no total.
 func (s *Store) SetIncludeInTotals(id int64, include bool) error {
-	res, err := s.db.Exec("UPDATE transactions SET include_in_totals = ? WHERE id = ?", include, id)
-	if err != nil {
-		return fmt.Errorf("database: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return errors.New("there is no such transaction")
-	}
-	return nil
+	return s.inTxWithSettings(func(tx *sql.Tx) error {
+		t, err := oneRow(tx, id)
+		if err != nil {
+			return err
+		}
+		if t.IsTransfer {
+			return ErrTransfer
+		}
+		if _, err := tx.Exec("UPDATE transactions SET include_in_totals = ? WHERE id = ?", include, id); err != nil {
+			return fmt.Errorf("database: %w", err)
+		}
+		return nil
+	})
 }
 
 func parseDate(s string) (pluginkit.Date, error) { return pluginkit.ParseDate(s, "2006-01-02") }

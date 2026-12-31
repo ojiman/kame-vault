@@ -33,6 +33,7 @@ type site struct {
 
 	mu      sync.Mutex
 	filters map[string]store.Filter // by the number in the address
+	last    *change                 // of a category; only this one can be taken back
 }
 
 // New returns the whole site. It makes the owner's key if there is none.
@@ -62,6 +63,10 @@ func (s *site) handler() http.Handler {
 	owner.Handle("GET /{$}", http.RedirectHandler("/transactions", http.StatusSeeOther))
 	owner.HandleFunc("GET /transactions", s.transactions)
 	owner.HandleFunc("POST /filter", s.filter)
+	owner.HandleFunc("POST /transactions/{id}/checked", s.change(s.changeChecked))
+	owner.HandleFunc("POST /transactions/{id}/totals", s.change(s.changeTotals))
+	owner.HandleFunc("POST /transactions/{id}/category", s.change(s.changeCategory))
+	owner.HandleFunc("POST /undo", s.undo)
 	owner.HandleFunc("POST /logout", s.logout)
 	owner.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { s.problem(w, http.StatusNotFound) })
 
@@ -93,6 +98,7 @@ func (s *site) problem(w http.ResponseWriter, code int) {
 		http.StatusBadRequest:          "この条件では表示できません。",
 		http.StatusForbidden:           "この要求は受け付けられません。",
 		http.StatusNotFound:            "見つかりません。kv を起動し直した後は、絞り込みの条件をもう一度選んでください。",
+		http.StatusConflict:            "この変更は取り消せません。その後に別の変更や取り込みがありました。",
 		http.StatusServiceUnavailable:  "kv.json が変更されました。kv serve を起動し直してください。",
 		http.StatusInternalServerError: "表示できませんでした。データを読み書きできないか、合計が大きすぎます。",
 	}[code])

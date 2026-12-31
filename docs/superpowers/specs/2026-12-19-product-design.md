@@ -817,8 +817,8 @@ the pages are. **[Decided]**
   `kv.json`, in commands, in rules, and in AI answers. A minor category is always
   `major/minor`; a name without `/` is a major category. So `その他` is the major one,
   and `車/その他` is a minor one. A name cannot contain `/`, and a name that is not in
-  the tree is refused; kv never guesses. `none` cannot be a name, because
-  `kv categorize` uses it for "uncategorized". The one exception is the old name in
+  the tree is refused; kv never guesses. `none` and `未分類` cannot be names, because
+  `kv categorize` and the page use them for "uncategorized". The one exception is the old name in
   `category_changes`, which must not be in the tree (9). **[Builder]**
 - There is no fixed or variable cost type yet. Only budgets would use it, and they are
   not in the first release (2). **[Builder]**
@@ -1035,8 +1035,9 @@ V5 (budget vs. actual) is not in the first release.
 
 Only three things: mark a row as checked (and undo it), change a row's category
 (6.8), and leave a row out of totals (and undo it). **[Decided]** Everything
-else, including import and setup, stays in the CLI. Transfers cannot be changed
-here.
+else, including import and setup, stays in the CLI. If a row is a transfer cannot be
+changed here, and a transfer cannot be put into totals. Its category can be changed, as
+with `kv categorize`: these are two separate decisions (6.8).
 
 **Undo of a category.** **[Builder]** Setting a category also fills other rows of the
 shop (6.8), and a second correction does not change these. So after a wrong click, setting

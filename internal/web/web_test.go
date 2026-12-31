@@ -121,7 +121,11 @@ func TestNoYenStays(t *testing.T) {
 		t.Errorf("a wrong value: status %d", w.Code)
 	}
 	for _, only := range []bool{true, false} {
-		p, err := s.listPage(store.Filter{Period: pluginkit.Period{Year: 2026, Month: 11}, NoYen: only}, "",
+		at := place{Period: "2026-11", filter: store.Filter{Period: pluginkit.Period{Year: 2026, Month: 11}, NoYen: only}}
+		if only {
+			at.Yen = "none"
+		}
+		p, err := s.listPage(at,
 			[]pluginkit.Period{{Year: 2026, Month: 12}, {Year: 2026, Month: 11}, {Year: 2026, Month: 10}})
 		if err != nil {
 			t.Fatal(err)
@@ -146,5 +150,23 @@ func TestFiltersDoNotFillTheMemory(t *testing.T) {
 	}
 	if _, ok := s.filterOf(last); !ok || len(s.filters) > maxFilters {
 		t.Errorf("%d filters, the last one is there: %t", len(s.filters), ok)
+	}
+}
+
+// A new import can take away the only reason of a checked row. The user can still take the
+// check back.
+func TestCheckedWithoutAReason(t *testing.T) {
+	for _, c := range []struct {
+		row  row
+		form bool
+	}{{row{Checked: true}, true}, {row{}, false}, {row{Reasons: []reason{{"new", "初めての店"}}}, true}} {
+		var page strings.Builder
+		if err := templates.ExecuteTemplate(&page, "transactions.html", listPage{Rows: []row{c.row}}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(page.String(), `action="/transactions/0/checked"`) != c.form ||
+			strings.Contains(page.String(), `name="to" value="no"><button class="plain">確認済み`) != c.row.Checked {
+			t.Errorf("%+v: not the right form", c.row)
+		}
 	}
 }

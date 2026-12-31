@@ -74,8 +74,10 @@ func takeFinalList(tx *sql.Tx, f ImportFile, rows []row) error {
 // does not have (design §6.4), by month and date. Such a row was cancelled, it moved
 // to another month, or it changed. Of equal rows, it returns the ones stored last. What
 // the user decided is not in it: rows left out of totals, and rows added by hand.
-func (s *Store) NotInFinal() ([]Transaction, error) {
-	txs, err := transactions(s.db, `WHERE id IN (SELECT id FROM (
+func (s *Store) NotInFinal() ([]Transaction, error) { return notInFinal(s.db) }
+
+func notInFinal(db querier) ([]Transaction, error) {
+	txs, err := transactions(db, `WHERE id IN (SELECT id FROM (
 			SELECT t.id, coalesce(f.n, 0) AS n, row_number() OVER (
 				PARTITION BY t.plugin_id, t.statement_month, t.identity_key ORDER BY t.id) AS nth
 			FROM transactions t

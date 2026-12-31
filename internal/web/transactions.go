@@ -17,6 +17,9 @@ import (
 // asks to choose the filters again.
 const maxFilters = 10000
 
+// noCategory is how the page calls a row without a category. No category can have this name.
+const noCategory = "未分類"
+
 // choice is an <option>.
 type choice struct {
 	Value, Text string
@@ -31,7 +34,11 @@ type row struct {
 	MoneyOut                   bool
 	Totals                     string // yes, no, transfer
 	Category                   string
+	Reasons                    []reason
+	Checked, NotInFinal        bool
 }
+
+type reason struct{ Name, Text string }
 
 type listPage struct {
 	Periods, Categories, Accounts []choice
@@ -39,19 +46,72 @@ type listPage struct {
 	Older, Newer                  string // addresses, or empty
 	Rows                          []row
 	Out, In                       string
-	NoYen                         int
-	OnlyNoYen                     bool
+	NoYen, ToCheck, NotInFinal    int
 	NoYenLink, AllLink            string
-	Empty                         bool // there are no transactions at all
+	CheckLink, NotInFinalLink     string
+	PeriodLink                    string // from a list of all periods back to one
+	Empty                         bool   // there are no transactions at all
+	Place                         place
+	Tree                          []choice // what a row can get
+	Change                        *change  // the last one, if the page comes from it
 }
+
+// place is a list that the page shows: what is in its address. A form of a change has the
+// same, so that kv can go back to the list.
+type place struct {
+	Show, Period, Yen, Number string
+	filter                    store.Filter
+}
+
+var shows = map[string]store.Show{"": store.All, "check": store.ToCheck, "not-in-final": store.NotInFinal}
+
+// placeOf reads an address or a form. The status is 200 if it is a list of kv.
+func (s *site) placeOf(q url.Values) (p place, status int) {
+	p = place{Show: q.Get("show"), Period: q.Get("period"), Yen: q.Get("yen"), Number: q.Get("filter")}
+	var ok bool
+	if p.filter, ok = s.filterOf(p.Number); q.Has("filter") && !ok {
+		return p, http.StatusNotFound
+	}
+	if p.filter.Show, ok = shows[p.Show]; !ok || q.Has("show") && p.Show == "" {
+		return p, http.StatusBadRequest
+	}
+	if p.filter.NoYen = q.Has("yen"); p.filter.NoYen && p.Yen != "none" {
+		return p, http.StatusBadRequest
+	}
+	if q.Has("period") {
+		var err error
+		if p.filter.Period, err = pluginkit.ParsePeriod(p.Period); err != nil {
+			return p, http.StatusBadRequest
+		}
+	}
+	return p, http.StatusOK
+}
+
+// address is the address of the list. The number stands for the category, the account, and
+// the text: browsers keep addresses, so these are never in one (design §10.1).
+func (p place) address() string {
+	q := url.Values{}
+	for name, value := range map[string]string{"show": p.Show, "period": p.Period, "yen": p.Yen, "filter": p.Number} {
+		if value != "" {
+			q.Set(name, value)
+		}
+	}
+	if len(q) == 0 {
+		return "/transactions"
+	}
+	return "/transactions?" + q.Encode()
+}
+
+func (p place) at(period pluginkit.Period) place { p.Period = period.String(); return p }
+func (p place) yen(yen string) place             { p.Yen = yen; return p }
+func (p place) show(show string) place           { p.Show, p.Yen = show, ""; return p }
 
 // transactions is V6 (design §10.1).
 func (s *site) transactions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	number := q.Get("filter")
-	f, ok := s.filterOf(number)
-	if q.Has("filter") && !ok {
-		s.problem(w, http.StatusNotFound)
+	at, status := s.placeOf(q)
+	if status != http.StatusOK {
+		s.problem(w, status)
 		return
 	}
 	periods, err := s.store.Periods()
@@ -59,43 +119,36 @@ func (s *site) transactions(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, http.StatusInternalServerError)
 		return
 	}
-	if len(periods) > 0 {
-		f.Period = periods[0]
+	if !q.Has("period") && len(periods) > 0 {
+		at.filter.Period = periods[0]
+		at.Period = periods[0].String()
 	}
-	if q.Has("period") {
-		if f.Period, err = pluginkit.ParsePeriod(q.Get("period")); err != nil {
-			s.problem(w, http.StatusBadRequest)
-			return
-		}
-	}
-	if f.NoYen = q.Has("yen"); f.NoYen && q.Get("yen") != "none" {
-		s.problem(w, http.StatusBadRequest)
-		return
-	}
-	p, err := s.listPage(f, number, periods)
+	p, err := s.listPage(at, periods)
 	if err != nil {
 		s.problem(w, http.StatusInternalServerError)
 		return
 	}
+	p.Change = s.lastChange(q.Get("changed"))
 	s.render(w, http.StatusOK, "transactions.html", p)
 }
 
-// listPage makes the page of a filter. The number is the one of the filter, or empty, and
-// periods are all that have rows.
-func (s *site) listPage(f store.Filter, number string, periods []pluginkit.Period) (listPage, error) {
+// listPage makes the page of a list. The periods are all that have rows.
+func (s *site) listPage(at place, periods []pluginkit.Period) (listPage, error) {
+	f := at.filter
 	list, err := s.store.List(f)
 	if err != nil {
 		return listPage{}, err
 	}
-	p := listPage{Text: f.Text, NoYen: list.NoYen, OnlyNoYen: f.NoYen, Empty: len(periods) == 0,
-		NoYenLink: address(f.Period, number, true), AllLink: address(f.Period, number, false)}
+	p := listPage{Text: f.Text, NoYen: list.NoYen, ToCheck: list.ToCheck, NotInFinal: list.NotInFinal, Empty: len(periods) == 0, Place: at,
+		NoYenLink: at.yen("none").address(), AllLink: at.yen("").address(),
+		CheckLink: at.show("check").address(), NotInFinalLink: at.show("not-in-final").address(), PeriodLink: at.show("").address()}
 	if !p.Empty {
 		older, newer := around(periods, f.Period)
 		if older != nil {
-			p.Older = address(*older, number, f.NoYen)
+			p.Older = at.at(*older).address()
 		}
 		if newer != nil {
-			p.Newer = address(*newer, number, f.NoYen)
+			p.Newer = at.at(*newer).address()
 		}
 		if !slices.Contains(periods, f.Period) {
 			periods = append([]pluginkit.Period{f.Period}, periods...)
@@ -108,6 +161,10 @@ func (s *site) listPage(f store.Filter, number string, periods []pluginkit.Perio
 		c.Selected = c.Value == f.Category
 		p.Categories = append(p.Categories, c)
 	}
+	p.Tree = []choice{{Value: noCategory, Text: noCategory}}
+	for _, c := range s.store.CategoryTree() {
+		p.Tree = append(p.Tree, choice{Value: c, Text: strings.Replace(c, "/", " / ", 1)})
+	}
 	names := map[string]string{}
 	p.Accounts = []choice{{"", "すべての口座", f.Account == ""}}
 	for _, a := range s.store.Accounts() {
@@ -115,9 +172,12 @@ func (s *site) listPage(f store.Filter, number string, periods []pluginkit.Perio
 		p.Accounts = append(p.Accounts, choice{a.ID, a.Name, a.ID == f.Account})
 	}
 	for _, t := range list.Rows {
-		x, err := newRow(t, names[t.Account])
+		x, err := s.newRow(t, names[t.Account])
 		if err != nil {
 			return listPage{}, err
+		}
+		if f.Show != store.All {
+			x.ShortDate = fmt.Sprintf("%d/%s", t.Date.Year, x.ShortDate)
 		}
 		p.Rows = append(p.Rows, x)
 	}
@@ -142,9 +202,10 @@ func around(periods []pluginkit.Period, p pluginkit.Period) (older, newer *plugi
 	return nil, newer
 }
 
-func newRow(t store.Transaction, account string) (row, error) {
+func (s *site) newRow(t store.ListRow, account string) (row, error) {
 	x := row{ID: t.ID, Date: t.Date.String(), ShortDate: fmt.Sprintf("%d/%d", t.Date.Month, t.Date.Day),
-		Description: t.Description, Memo: t.Memo, Account: account, MoneyOut: t.Amount.Minor < 0, Totals: "yes", Category: t.Category}
+		Description: t.Description, Memo: t.Memo, Account: account, MoneyOut: t.Amount.Minor < 0, Totals: "yes", Category: t.Category,
+		Checked: t.Checked, NotInFinal: t.NotInFinal}
 	switch {
 	case t.IsTransfer:
 		x.Totals = "transfer"
@@ -152,7 +213,22 @@ func newRow(t store.Transaction, account string) (row, error) {
 		x.Totals = "no"
 	}
 	if x.Category == "" && !t.IsTransfer {
-		x.Category = "未分類"
+		x.Category = noCategory
+	}
+	if t.Reasons.Large && t.AmountJPY == nil {
+		x.Reasons = append(x.Reasons, reason{"large", "円の金額が不明"})
+	} else if t.Reasons.Large {
+		limit, err := amountText(pluginkit.Money{Minor: s.store.LargeAmount(), Currency: "JPY"})
+		if err != nil {
+			return x, err
+		}
+		x.Reasons = append(x.Reasons, reason{"large", limit + "以上"})
+	}
+	if t.Reasons.NewMerchant {
+		x.Reasons = append(x.Reasons, reason{"new", "初めての店"})
+	}
+	if t.Reasons.Repeated > 1 {
+		x.Reasons = append(x.Reasons, reason{"repeated", fmt.Sprintf("同じ内容が%d件", t.Reasons.Repeated)})
 	}
 	var err error
 	x.Amount, err = amountText(t.Amount)
@@ -166,19 +242,6 @@ func amountText(m pluginkit.Money) (string, error) {
 		text = yen + "円"
 	}
 	return text, err
-}
-
-// address is the address of a list. The number stands for the category, the account, and
-// the text: browsers keep addresses, so these are never in one (design §10.1).
-func address(p pluginkit.Period, number string, noYen bool) string {
-	q := url.Values{"period": {p.String()}}
-	if number != "" {
-		q.Set("filter", number)
-	}
-	if noYen {
-		q.Set("yen", "none")
-	}
-	return "/transactions?" + q.Encode()
 }
 
 // filterOf returns the filter of a number, if kv knows it.
@@ -206,32 +269,25 @@ func (s *site) filter(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, http.StatusBadRequest)
 		return
 	}
+	for _, name := range []string{"period", "show", "yen"} {
+		if r.PostForm.Get(name) == "" {
+			r.PostForm.Del(name)
+		}
+	}
+	r.PostForm.Del("filter")
+	at, status := s.placeOf(r.PostForm)
 	f := store.Filter{Category: r.PostForm.Get("category"), Account: r.PostForm.Get("account"),
 		Text: strings.TrimSpace(r.PostForm.Get("text"))}
 	known := slices.ContainsFunc(s.categoryChoices(), func(c choice) bool { return c.Value == f.Category }) &&
 		(f.Account == "" || slices.ContainsFunc(s.store.Accounts(), func(a config.Account) bool { return a.ID == f.Account }))
-	q := url.Values{}
-	if text := r.PostForm.Get("period"); text != "" {
-		period, err := pluginkit.ParsePeriod(text)
-		known = known && err == nil
-		q.Set("period", period.String())
-	}
-	if yen := r.PostForm.Get("yen"); yen != "" {
-		known = known && yen == "none"
-		q.Set("yen", "none")
-	}
-	if !known {
+	if status != http.StatusOK || !known {
 		s.problem(w, http.StatusBadRequest)
 		return
 	}
 	if f != (store.Filter{}) {
-		q.Set("filter", s.remember(f))
+		at.Number = s.remember(f)
 	}
-	target := "/transactions"
-	if len(q) > 0 {
-		target += "?" + q.Encode()
-	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	http.Redirect(w, r, at.address(), http.StatusSeeOther)
 }
 
 // categoryChoices is everything that can be chosen as a category. A major category with

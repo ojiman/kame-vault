@@ -36,11 +36,26 @@
       "Edit(/tests/acceptance/m2migrate/**)",
       "Edit(/tests/acceptance/m3categories/**)",
       "Edit(/tests/acceptance/m4card/**)",
-      "Edit(/tests/acceptance/m5page/**)"
+      "Edit(/tests/acceptance/m5page/**)",
+      "Edit(/tests/acceptance/m5check/**)"
     ]
   },
   "sandbox": {
     "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": [
+      "git push *",
+      "git fetch *",
+      "git pull *",
+      "gh pr *",
+      "gh run *",
+      "gh issue *",
+      "gh repo view *",
+      "gh event listen *",
+      "rex capture *",
+      "rex send *",
+      "rex send-key *"
+    ],
     "network": {
       "allowLocalBinding": true,
       "allowedDomains": [
