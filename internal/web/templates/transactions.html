@@ -1,3 +1,5 @@
+{{define "place"}}{{with .Show}}<input type="hidden" name="show" value="{{.}}">{{end}}<input type="hidden" name="period" value="{{.Period}}">{{with .Yen}}<input type="hidden" name="yen" value="{{.}}">{{end}}{{with .Number}}<input type="hidden" name="filter" value="{{.}}">{{end}}{{end}}
+
 {{template "head"}}<body>
 <header>
 <div>
@@ -9,40 +11,56 @@
 <section class="card">
 <h1>明細</h1>
 {{if .Empty}}<p>まだ明細がありません。ターミナルで <code>kv import</code> を実行すると、ここに表示されます。</p>{{end}}
+<nav aria-label="表示する明細">
+<a href="{{.PeriodLink}}"{{if not .Place.Show}} aria-current="page"{{end}}>月ごと</a>
+<a href="{{.CheckLink}}"{{if eq .Place.Show "check"}} aria-current="page"{{end}}>確認が必要 <span data-total="to-check">{{.ToCheck}}件</span></a>
+{{if or .NotInFinal (eq .Place.Show "not-in-final")}}<a href="{{.NotInFinalLink}}"{{if eq .Place.Show "not-in-final"}} aria-current="page"{{end}}>確定明細にない <span data-total="not-in-final">{{.NotInFinal}}件</span></a>{{end}}
+</nav>
 <form class="filters" method="post" action="/filter">
-{{if .OnlyNoYen}}<input type="hidden" name="yen" value="none">{{end}}
-<span class="period">
+{{with .Place.Yen}}<input type="hidden" name="yen" value="none">{{end}}
+{{if .Place.Show}}<input type="hidden" name="show" value="{{.Place.Show}}"><input type="hidden" name="period" value="{{.Place.Period}}">
+{{else}}<span class="period">
 {{if .Older}}<a href="{{.Older}}" aria-label="前の月">‹</a>{{end}}
 <select name="period" aria-label="月">{{template "options" .Periods}}</select>
 {{if .Newer}}<a href="{{.Newer}}" aria-label="次の月">›</a>{{end}}
-</span>
+</span>{{end}}
 <select name="category" aria-label="カテゴリ">{{template "options" .Categories}}</select>
 <select name="account" aria-label="口座">{{template "options" .Accounts}}</select>
 <input type="search" name="text" value="{{.Text}}" placeholder="店名でさがす" aria-label="店名でさがす" autocomplete="off">
 <button>表示</button>
 </form>
+{{with .Change}}<form class="message" method="post" action="/undo" role="status">
+{{template "place" $.Place}}<input type="hidden" name="change" value="{{.Number}}">
+<span>カテゴリを変更しました。{{if .Filled}}同じ店の未分類の明細 <span data-total="filled">{{.Filled}}件</span> にも設定しました。{{end}}</span>
+<button>取り消す</button>
+</form>{{end}}
 <p class="note totals">
 <span data-total="rows">{{len .Rows}}件</span>
 <span>支出 <strong data-total="out">{{.Out}}</strong></span>
 <span>収入 <strong data-total="in">{{.In}}</strong></span>
-<span>{{if .OnlyNoYen}}円に換算できない明細だけを表示しています(<span data-total="no-yen">{{.NoYen}}件</span>)。<a href="{{.AllLink}}">すべて表示</a>
+<span>{{if .Place.Yen}}円に換算できない明細だけを表示しています(<span data-total="no-yen">{{.NoYen}}件</span>)。<a href="{{.AllLink}}">すべて表示</a>
 {{else if .NoYen}}<a href="{{.NoYenLink}}">円に換算できない明細 <span data-total="no-yen">{{.NoYen}}件</span></a>
 {{else}}円に換算できない明細 <span data-total="no-yen">0件</span>{{end}}</span>
 </p>
 {{if .Rows}}<table>
-<thead><tr><th>計算対象</th><th>日付</th><th>内容</th><th class="n">金額</th><th>口座</th><th>カテゴリ</th></tr></thead>
+<thead><tr><th>計算対象</th><th>日付</th><th>内容</th><th class="n">金額</th><th>口座</th><th>カテゴリ</th><th>確認</th></tr></thead>
 <tbody>
-{{range .Rows}}<tr data-row="{{.ID}}" class="{{.Totals}}">
-<td class="in" data-field="totals" data-value="{{.Totals}}">{{if eq .Totals "yes"}}<span title="合計に入っています">✓</span>{{else if eq .Totals "no"}}対象外{{else}}振替{{end}}</td>
+{{range .Rows}}{{$row := .}}<tr data-row="{{.ID}}" class="{{.Totals}}">
+<td class="in"><span data-field="totals" data-value="{{.Totals}}">{{if eq .Totals "yes"}}<span title="合計に入っています">✓</span>{{else if eq .Totals "no"}}対象外{{else}}振替{{end}}</span>
+{{if ne .Totals "transfer"}}<form method="post" action="/transactions/{{.ID}}/totals">{{template "place" $.Place}}<input type="hidden" name="to" value="{{if eq .Totals "yes"}}no{{else}}yes{{end}}"><button class="plain">{{if eq .Totals "yes"}}外す{{else}}戻す{{end}}</button></form>{{end}}</td>
 <td class="date" data-field="date"><time datetime="{{.Date}}">{{.ShortDate}}</time></td>
-<td class="text"><div data-field="description">{{.Description}}</div>{{if .Memo}}<small data-field="memo">{{.Memo}}</small>{{end}}</td>
+<td class="text"><div data-field="description">{{.Description}}</div>{{if .Memo}}<small data-field="memo">{{.Memo}}</small>{{end}}
+{{if .Reasons}}<div class="tags{{if .Checked}} old{{end}}" data-field="reasons">{{range .Reasons}}<span data-reason="{{.Name}}">{{.Text}}</span>{{end}}</div>{{end}}
+{{if .NotInFinal}}<div class="tags"><span data-field="not-in-final">確定明細にありません</span></div>{{end}}</td>
 <td class="n{{if .MoneyOut}} out{{end}}" data-field="amount">{{.Amount}}</td>
 <td class="account" data-field="account">{{.Account}}</td>
-<td class="category" data-field="category">{{.Category}}</td>
+<td class="category" data-field="category"><form method="post" action="/transactions/{{.ID}}/category">{{template "place" $.Place}}<select name="category" aria-label="この明細のカテゴリ" required>{{if not .Category}}<option value="" selected="">-</option>{{end}}{{range $.Tree}}<option value="{{.Value}}"{{if eq .Value $row.Category}} selected=""{{end}}>{{.Text}}</option>{{end}}</select> <button class="plain">変更</button></form></td>
+<td class="check">{{if .Reasons}}<form method="post" action="/transactions/{{.ID}}/checked" data-field="checked" data-value="{{if .Checked}}yes{{else}}no{{end}}">{{template "place" $.Place}}<input type="hidden" name="to" value="{{if .Checked}}no{{else}}yes{{end}}">{{if .Checked}}<button class="plain">確認済み(戻す)</button>{{else}}<button>確認済みにする</button>{{end}}</form>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>
 <p class="note">「振替」と「対象外」は、支出と収入の合計に入りません。</p>
+{{else if eq .Place.Show "check"}}<p>確認が必要な明細はありません。</p>
 {{else if not .Empty}}<p>この条件の明細はありません。</p>{{end}}
 </section>
 </main>

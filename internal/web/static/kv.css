@@ -45,6 +45,12 @@ button.plain:hover { background: none; color: var(--ink); }
 .totals { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .totals strong { color: var(--ink); font-weight: 600; }
 
+nav { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 14px; }
+nav a { padding: 6px 12px; border-radius: 8px; text-decoration: none; color: var(--quiet); }
+nav a:hover, nav a[aria-current] { background: var(--back); color: var(--ink); }
+.message { position: sticky; top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 14px 0;
+  padding: 8px 14px; background: var(--card); border: 1px solid var(--edge); border-radius: 8px; }
+
 table { border-collapse: collapse; width: 100%; }
 th { font-weight: 400; color: var(--quiet); font-size: 14px; text-align: left; white-space: nowrap; }
 th, td { padding: 10px 8px; border-bottom: 1px solid var(--line); }
@@ -54,7 +60,15 @@ tr:last-child td { border-bottom: 0; }
 .date, .in { white-space: nowrap; }
 .in { color: var(--quiet); font-size: 14px; }
 .text { overflow-wrap: anywhere; }
+.account { word-break: keep-all; overflow-wrap: break-word; }
 td small { display: block; color: var(--quiet); font-size: 13px; }
+td button { min-height: 32px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
+td form { display: inline-flex; align-items: center; gap: 4px; }
+td select { min-height: 32px; padding: 0 4px; font-size: 14px; }
+.script .category button { display: none; }
+.tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin: 4px 2px 0 0; }
+.tags span { padding: 1px 8px; border: 1px solid var(--out); border-radius: 6px; color: var(--out); font-size: 13px; }
+.tags.old span { border-color: var(--line); color: var(--quiet); }
 tr.no td, tr.transfer td { color: var(--quiet); }
 
 @media (max-width: 760px) {
@@ -70,5 +84,5 @@ tr.no td, tr.transfer td { color: var(--quiet); }
   .date { order: 3; grid-column: 1; color: var(--quiet); font-size: 14px; }
   .in { order: 4; text-align: right; }
   .account { order: 5; color: var(--quiet); font-size: 14px; }
-  .category { order: 6; text-align: right; font-size: 14px; }
+  .category, .check { order: 6; grid-column: 1 / -1; text-align: right; }
 }

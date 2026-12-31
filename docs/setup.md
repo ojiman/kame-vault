@@ -261,7 +261,7 @@ When the file of a month is final, kv compares it with what it stored before:
 
 | Message | What it means |
 |---|---|
-| … stored card rows are not in the final file | They were cancelled, they moved to another payment month, or their amount changed. In the last two cases the purchase is now stored twice. kv lists them and removes nothing. Leaving a row out of totals comes with the page for transactions (M5); until then kv repeats this with every import |
+| … stored card rows are not in the final file | They were cancelled, they moved to another payment month, or their amount changed. In the last two cases the purchase is now stored twice. kv lists them and removes nothing. Look at them on the page (section 7, 「確定明細にない」), and leave out of totals what is wrong there. kv repeats this with every import until none is left |
 | kv already has a final file for …, and its rows are not the same | A payment month has one final list. Download the file again, and look if it is for the right month |
 | line …: … | The file has something that the plugin does not know, for example a refund or instalments. Nothing of the file is stored. Please open an issue, without anything from the file |
 
@@ -289,10 +289,20 @@ You stay logged in for 90 days, also after a new start of kv. Ctrl-C ends `kv se
   After a change of `kv.json`, start `kv serve` again.
 - If the address is in use, take another port: `kv serve --addr 127.0.0.1:8081`.
 
-Later the page also shows spending that you should check. kv needs to know from which day on:
-that is the cutover date, or `check.from` if you want another one. Without both, `kv serve`
-does not start. An amount from `large_amount` yen on is always shown (10,000 if you do not
-write it):
+### What you can do there
+
+- **確認が必要** lists spending of all months that is large, from a shop that is new, or
+  there more than once. A payment that is about the same every month does not count as large. Mark a row
+  as checked when you know what it was. It never comes back, except for a new equal row.
+- **Category.** A new choice also fills the other rows of the same shop that have none, and
+  kv remembers it for later imports. The page says how many it filled, and can take the last
+  change back, until there is another change, a new row of the shop, or a new start of kv.
+- **計算対象.** A row that you leave out is in no total. That is for cancelled purchases,
+  and for card rows that the final file does not have (**確定明細にない**).
+
+kv needs to know from which day on spending is to check: that is the cutover date, or
+`check.from` if you want another one. Without both, `kv serve` does not start. `large_amount`
+is from how many yen on a row is large (10,000 if you do not write it):
 
 ```json
 "check": {"from": "2026-12-25", "large_amount": 10000}
