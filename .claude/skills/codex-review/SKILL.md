@@ -53,6 +53,8 @@ In the language of the review chat, in one paragraph:
   made-up data; do not open the data folder or the private repository
 - end the answer in the chat with the full SHA, what was reviewed, and approved or not, also
   when it is not approved
+- for high risk, together with the approval: the summary that the owner decides from
+  (`REVIEW.md`, "What the owner gets")
 - findings only in the chat; without a P1, a PR comment with `Approve: Yes`, the full SHA, and
   what was reviewed
 
@@ -99,4 +101,6 @@ the SHA, ask for it before you use the result.
 
 Then tell the owner: approved or not, each finding in plain words, what you did, and what is
 theirs to do. Findings go into the PR description as one line each, not into comments. For high
-risk, name the files that the owner has to read. The owner merges.
+risk, point the owner to the reviewer's summary in the pane, ask for an answer to each decision
+in it, and write the answers into the PR description. If an answer is not what the PR does, change
+the PR and get a new approval. Never ask the owner to read a file or a diff. The owner merges.
