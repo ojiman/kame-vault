@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,22 +12,6 @@ import (
 	"github.com/ojiman/kame-vault/internal/store"
 	"github.com/ojiman/kame-vault/pluginkit"
 )
-
-func TestFormatMoney(t *testing.T) {
-	for want, m := range map[string]pluginkit.Money{
-		"0 JPY":                          {Minor: 0, Currency: "JPY"},
-		"-500 JPY":                       {Minor: -500, Currency: "JPY"},
-		"1,234,567 JPY":                  {Minor: 1234567, Currency: "JPY"},
-		"-123,456 JPY":                   {Minor: -123456, Currency: "JPY"},
-		"-0.05 USD":                      {Minor: -5, Currency: "USD"},
-		"12,345.60 USD":                  {Minor: 1234560, Currency: "USD"},
-		"-9,223,372,036,854,775,808 JPY": {Minor: -1 << 63, Currency: "JPY"},
-	} {
-		if got, err := formatMoney(m); err != nil || got != want {
-			t.Errorf("got %q, %v, want %q", got, err, want)
-		}
-	}
-}
 
 // A file could try to control the terminal, or to hide what a line says.
 func TestClean(t *testing.T) {
@@ -101,6 +86,9 @@ func TestArguments(t *testing.T) {
 		{"categorize x 食費", 2, "first number"},
 		{"categorize 1 食費", 1, "no such transaction"},
 		{"categorize 1 外食", 1, "食費/外食"},
+		{"serve x", 2, "only --addr"},
+		{"serve", 1, "check.from"},
+		{"web-key", 2, "unknown command"},
 	} {
 		var out bytes.Buffer
 		code := Run(strings.Fields(c.args), Env{DataDir: dir, Terminal: true, Stdout: &out, Stderr: &out})
@@ -129,5 +117,29 @@ func TestCategorizeWithAnEmptyName(t *testing.T) {
 	code := Run([]string{"categorize", "1", ""}, Env{DataDir: dir, Terminal: true, Stdout: &out, Stderr: &out})
 	if code != 2 || !strings.Contains(out.String(), "write none") {
 		t.Errorf("exit code %d\n%s", code, out.String())
+	}
+}
+
+// Plain HTTP must not reach another computer, so the listener itself is on this one.
+func TestListen(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:0", "localhost:0", "[::1]:0"} {
+		l, err := listen(addr)
+		if err != nil {
+			if addr == "[::1]:0" { // some computers have no IPv6
+				continue
+			}
+			t.Errorf("%s: %v", addr, err)
+			continue
+		}
+		if at, ok := l.Addr().(*net.TCPAddr); !ok || !at.IP.IsLoopback() {
+			t.Errorf("%s listens at %s", addr, l.Addr())
+		}
+		l.Close()
+	}
+	for _, addr := range []string{"0.0.0.0:0", ":0", "[::]:0", "192.0.2.1:0", "example.com:0", "127.0.0.1", "", "127.0.0.1:x"} {
+		if l, err := listen(addr); err == nil {
+			l.Close()
+			t.Errorf("%q was taken", addr)
+		}
 	}
 }

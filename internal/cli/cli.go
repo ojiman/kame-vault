@@ -26,7 +26,7 @@ type Env struct {
 	Terminal       bool // a person is at an interactive terminal
 	Plugins        []pluginkit.Plugin
 	Stdout, Stderr io.Writer
-	Context        context.Context // ends kv serve; nil = it runs until the program ends
+	Context        context.Context // ends kv serve; nil = Ctrl-C ends it
 }
 
 const usage = `kv keeps household accounts on your own computer.
@@ -43,6 +43,12 @@ const usage = `kv keeps household accounts on your own computer.
         show what has no category yet, one line for each shop
   kv categorize <row> <category>
         set the category of a row, for example 食費/外食, or none
+  kv serve [--addr 127.0.0.1:8080]
+        show your transactions in the browser of this computer, until Ctrl-C
+  kv web-key show
+        show the key that the page asks for
+  kv web-key reset
+        make a new key; every browser has to log in again
   kv migrate confirm
         confirm that the last Money Forward ME file is complete
   kv verify mf_me <folder>
@@ -107,8 +113,10 @@ func run(args []string, env Env) error {
 		return verify(args[2], env)
 	case command == "config check" && len(args) == 2:
 		return configCheck(env)
-	case args[0] == "serve", command == "web-key show" && len(args) == 2, command == "web-key reset" && len(args) == 2:
-		return errPublic{errors.New("not implemented yet")}
+	case args[0] == "serve":
+		return serve(args[1:], env)
+	case (command == "web-key show" || command == "web-key reset") && len(args) == 2:
+		return webKey(args[1] == "reset", env)
 	}
 	return errUsage{errors.New("unknown command, or wrong number of arguments")}
 }
@@ -123,14 +131,27 @@ func needsPerson(env Env) error {
 }
 
 func open(env Env) (*store.Store, error) {
-	if env.DataDir == "" {
-		return nil, errPublic{errors.New("set KV_DATA_DIR to your data folder first")}
+	_, s, err := openWithSettings(env)
+	return s, err
+}
+
+func openWithSettings(env Env) (*config.Config, *store.Store, error) {
+	if err := needsDataDir(env); err != nil {
+		return nil, nil, err
 	}
 	cfg, err := config.Load(env.DataDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return store.Open(env.DataDir, cfg)
+	s, err := store.Open(env.DataDir, cfg)
+	return cfg, s, err
+}
+
+func needsDataDir(env Env) error {
+	if env.DataDir == "" {
+		return errPublic{errors.New("set KV_DATA_DIR to your data folder first")}
+	}
+	return nil
 }
 
 func runImport(args []string, env Env) error {
@@ -220,7 +241,7 @@ func printNotInFinal(w io.Writer, s *store.Store, person bool) error {
 
 // printRow shows a row to a person, with its number first.
 func printRow(w io.Writer, t store.Transaction, after string) error {
-	amount, err := formatMoney(t.Amount)
+	amount, err := money.Format(t.Amount)
 	if err != nil {
 		return err
 	}
@@ -327,7 +348,7 @@ func matchedList(args []string, env Env) error {
 		if only != 0 && m.Batch != only {
 			continue
 		}
-		amount, err := formatMoney(m.Amount)
+		amount, err := money.Format(m.Amount)
 		if err != nil {
 			return err
 		}
@@ -507,37 +528,16 @@ func configCheck(env Env) error {
 	if err := needsPerson(env); err != nil {
 		return err
 	}
-	s, err := open(env) // also compares the settings with the stored rows
+	cfg, s, err := openWithSettings(env) // also compares the settings with the stored rows
 	if err != nil {
 		return err
 	}
 	defer s.Close()
 	fmt.Fprintln(env.Stdout, "kv.json is fine.")
+	if !cfg.HasCheckDate() {
+		fmt.Fprintln(env.Stdout, "note: "+noCheckDate)
+	}
 	return nil
-}
-
-// formatMoney writes an amount for people: "-1,234 JPY", "-12.50 USD".
-func formatMoney(m pluginkit.Money) (string, error) {
-	digits, err := money.MinorDigits(m.Currency)
-	if err != nil {
-		return "", err
-	}
-	text := strconv.FormatInt(m.Minor, 10)
-	sign := ""
-	if text[0] == '-' {
-		sign, text = "-", text[1:]
-	}
-	for len(text) <= digits {
-		text = "0" + text
-	}
-	whole, fraction := text[:len(text)-digits], text[len(text)-digits:]
-	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
-	}
-	if fraction != "" {
-		fraction = "." + fraction
-	}
-	return sign + whole + fraction + " " + m.Currency, nil
 }
 
 // clean removes control characters. A text from a file must not be able to send

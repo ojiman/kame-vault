@@ -1,0 +1,49 @@
+{{template "head"}}<body>
+<header>
+<div>
+<strong>kame-vault</strong>
+<form method="post" action="/logout"><button class="plain">ログアウト</button></form>
+</div>
+</header>
+<main>
+<section class="card">
+<h1>明細</h1>
+{{if .Empty}}<p>まだ明細がありません。ターミナルで <code>kv import</code> を実行すると、ここに表示されます。</p>{{end}}
+<form class="filters" method="post" action="/filter">
+<span class="period">
+{{if .Older}}<a href="{{.Older}}" aria-label="前の月">‹</a>{{end}}
+<select name="period" aria-label="月">{{template "options" .Periods}}</select>
+{{if .Newer}}<a href="{{.Newer}}" aria-label="次の月">›</a>{{end}}
+</span>
+<select name="category" aria-label="カテゴリ">{{template "options" .Categories}}</select>
+<select name="account" aria-label="口座">{{template "options" .Accounts}}</select>
+<input type="search" name="text" value="{{.Text}}" placeholder="店名でさがす" aria-label="店名でさがす" autocomplete="off">
+<button>表示</button>
+</form>
+<p class="note totals">
+<span data-total="rows">{{len .Rows}}件</span>
+<span>支出 <strong data-total="out">{{.Out}}</strong></span>
+<span>収入 <strong data-total="in">{{.In}}</strong></span>
+<span>{{if .OnlyNoYen}}円に換算できない明細だけを表示しています(<span data-total="no-yen">{{.NoYen}}件</span>)。<a href="{{.AllLink}}">すべて表示</a>
+{{else if .NoYen}}<a href="{{.NoYenLink}}">円に換算できない明細 <span data-total="no-yen">{{.NoYen}}件</span></a>
+{{else}}円に換算できない明細 <span data-total="no-yen">0件</span>{{end}}</span>
+</p>
+{{if .Rows}}<table>
+<thead><tr><th>計算対象</th><th>日付</th><th>内容</th><th class="n">金額</th><th>口座</th><th>カテゴリ</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr data-row="{{.ID}}" class="{{.Totals}}">
+<td class="in" data-field="totals" data-value="{{.Totals}}">{{if eq .Totals "yes"}}<span title="合計に入っています">✓</span>{{else if eq .Totals "no"}}対象外{{else}}振替{{end}}</td>
+<td class="date" data-field="date"><time datetime="{{.Date}}">{{.ShortDate}}</time></td>
+<td class="text"><div data-field="description">{{.Description}}</div>{{if .Memo}}<small data-field="memo">{{.Memo}}</small>{{end}}</td>
+<td class="n{{if .MoneyOut}} out{{end}}" data-field="amount">{{.Amount}}</td>
+<td class="account" data-field="account">{{.Account}}</td>
+<td class="category" data-field="category">{{.Category}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+<p class="note">「振替」と「対象外」は、支出と収入の合計に入りません。</p>
+{{else if not .Empty}}<p>この条件の明細はありません。</p>{{end}}
+</section>
+</main>
+</body>
+</html>

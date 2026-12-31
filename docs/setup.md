@@ -264,3 +264,39 @@ When the file of a month is final, kv compares it with what it stored before:
 | … stored card rows are not in the final file | They were cancelled, they moved to another payment month, or their amount changed. In the last two cases the purchase is now stored twice. kv lists them and removes nothing. Leaving a row out of totals comes with the page for transactions (M5); until then kv repeats this with every import |
 | kv already has a final file for …, and its rows are not the same | A payment month has one final list. Download the file again, and look if it is for the right month |
 | line …: … | The file has something that the plugin does not know, for example a refund or instalments. Nothing of the file is stored. Please open an issue, without anything from the file |
+
+## 7. Look at your transactions
+
+```
+kv serve
+```
+
+It prints an address. Open it in a browser on the same computer. The first time, the page
+asks for a key. Show it in a second terminal, and let the browser save it if you like:
+
+```
+kv web-key show
+```
+
+You stay logged in for 90 days, also after a new start of kv. Ctrl-C ends `kv serve`.
+
+- **The key opens all of your data.** It is in the file `web-key` in the data folder, so
+  a copy of the folder has it too. If somebody else could have seen it, run
+  `kv web-key reset`: then every browser needs the new key.
+- Only this computer can open the page. Another program on it that has a page of its own can
+  get the cookie of kv, if you open that page in the same browser.
+- You can run `kv import` while the page is open. Load the page again to see the new rows.
+  After a change of `kv.json`, start `kv serve` again.
+- If the address is in use, take another port: `kv serve --addr 127.0.0.1:8081`.
+
+Later the page also shows spending that you should check. kv needs to know from which day on:
+that is the cutover date, or `check.from` if you want another one. Without both, `kv serve`
+does not start. An amount from `large_amount` yen on is always shown (10,000 if you do not
+write it):
+
+```json
+"check": {"from": "2026-12-25", "large_amount": 10000}
+```
+
+The first start of a new version of kv can change the database so that older versions refuse it.
+Copy the data folder before, while no `kv` is running.

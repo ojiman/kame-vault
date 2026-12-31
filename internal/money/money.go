@@ -1,9 +1,10 @@
-// Package money converts amounts to yen (design §6.5).
+// Package money converts amounts to yen (design §6.5) and writes them for people.
 package money
 
 import (
 	"fmt"
 	"math/big"
+	"strconv"
 
 	"github.com/ojiman/kame-vault/pluginkit"
 )
@@ -44,4 +45,28 @@ func ToJPY(m pluginkit.Money, rateMicro int64) (int64, error) {
 		return 0, fmt.Errorf("%s amount is too large in yen", m.Currency)
 	}
 	return num.Int64(), nil
+}
+
+// Format writes an amount for people: "-1,234 JPY", "-12.50 USD".
+func Format(m pluginkit.Money) (string, error) {
+	digits, err := MinorDigits(m.Currency)
+	if err != nil {
+		return "", err
+	}
+	text := strconv.FormatInt(m.Minor, 10)
+	sign := ""
+	if text[0] == '-' {
+		sign, text = "-", text[1:]
+	}
+	for len(text) <= digits {
+		text = "0" + text
+	}
+	whole, fraction := text[:len(text)-digits], text[len(text)-digits:]
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if fraction != "" {
+		fraction = "." + fraction
+	}
+	return sign + whole + fraction + " " + m.Currency, nil
 }

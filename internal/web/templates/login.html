@@ -1,0 +1,15 @@
+{{template "head"}}<body>
+<main class="small">
+<section class="card">
+<h1>kame-vault</h1>
+{{with .}}<p class="problem" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/login">
+<label for="key">鍵</label>
+<input id="key" type="password" name="key" autocomplete="current-password" required="" autofocus="">
+<button class="main">ログイン</button>
+</form>
+<p class="note">鍵は、ターミナルで <code>kv web-key show</code> を実行すると見られます。</p>
+</section>
+</main>
+</body>
+</html>

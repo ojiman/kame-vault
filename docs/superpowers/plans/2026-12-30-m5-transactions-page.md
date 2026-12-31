@@ -137,7 +137,7 @@ that Ctrl-C and the tests can stop `kv serve`.
 
 ### B: See
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m5page/`. Owner review, then
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m5page/`. Owner review, then
   lock. The tests, one line each:
   - *Session*: without one, with a wrong one, after log-out, after 90 days, and after a
     reset of the key while kv runs, every address except the log-in page and its two files
@@ -150,7 +150,8 @@ that Ctrl-C and the tests can stop `kv serve`.
   - *Address*: `127.0.0.1`, `localhost`, and `[::1]` start; `0.0.0.0`, an empty host, and an
     address of the network are refused before anything listens. A wrong `Host` is refused,
     with and without a session.
-  - *Headers*: the policy of §10.2 and `no-store` on every answer with data, also errors.
+  - *Headers*: the policy of §10.2 and `no-store` on every answer with data, also
+    errors, and on the refusal of a wrong `Host`.
   - *Rows*: all columns of V6 are right for ME and card rows: major and minor category,
     transfers, left out of totals. Newest first.
   - *Periods*: opens with the newest one that has rows; the first and last day of a period
@@ -174,7 +175,7 @@ that Ctrl-C and the tests can stop `kv serve`.
     `check.from` and without a cutover `kv serve` refuses and says why, `kv config check`
     tells it, and `kv import` works.
   - *Database from M4*: opens, and everything in it stays the same.
-- [ ] **Task 2: Key, sessions, and `kv serve`.** `internal/web/access.go`, schema v5, the
+- [x] **Task 2: Key, sessions, and `kv serve`.** `internal/web/access.go`, schema v5, the
   commands. `/internal/web/` goes into `CODEOWNERS`. A test in `internal/cli` looks at the
   listener itself: its address is a loopback one for every address that is taken.
 - [ ] **Task 3: The page.** The function that makes the number of a filter takes no
