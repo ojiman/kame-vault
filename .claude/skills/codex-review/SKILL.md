@@ -24,7 +24,7 @@ round without another question. Tell the owner after each round what came out an
 
 Ask again only for:
 
-- a further round after round 3 with an open P1
+- each round after round 3, whatever is still open
 - a finding that is the owner's to decide (step 6), or a fix that goes beyond the findings
 
 The reviewer has not written any part of the change. If the chat in that pane has worked on it,

@@ -58,14 +58,15 @@ Done when each mistake is noticed or explained. Both numbers go into the PR desc
 1. Open a draft PR with only the tests, and get them **approved** with the `codex-review` skill.
    CI is red, and that is right. This approval is for the tests; it says nothing about merging.
 2. Tell the owner which tests to read, and what to ask themselves with each: "would this be
-   wrong for me?" Name each change since the approved commit; the review of the code looks at
-   it again.
+   wrong for me?" If a test changes after the approval, also a small one, the change is approved
+   in a further round before the lock.
 3. The owner decides that these tests are right, and locks them in `.claude/settings.json`,
    under `deny`: `"Edit(/tests/acceptance/<milestone>/**)"`. Give them the line; agents cannot
    edit that file.
 
-The code starts when all three are there: the approval of the tests with its SHA, the owner's
-word that they are right, and the line. The line alone is not the owner's decision.
+The code starts when all three are there: the approval of the tests, the owner's word that they
+are right, and the line. The line alone is not the owner's decision. And the locked tests are the
+approved ones: `git diff <approved SHA> -- tests/acceptance/<milestone>` shows nothing.
 
 ## 6. After the lock
 
