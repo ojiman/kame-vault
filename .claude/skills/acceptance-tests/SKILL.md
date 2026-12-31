@@ -69,8 +69,8 @@ are right, and the line. The line alone is not the owner's decision. And the loc
 approved ones. Both show nothing:
 
 - `git diff <approved SHA> -- tests/acceptance/<milestone>`
-- `git status --short --ignored -- tests/acceptance/<milestone>`: go also runs a new test file
-  that git does not know yet.
+- `git status --short --ignored --untracked-files=all -- tests/acceptance/<milestone>`: go also
+  runs a new test file that git does not know yet.
 
 ## 6. After the lock
 
