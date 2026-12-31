@@ -140,6 +140,18 @@ func TestTheUserCorrects(t *testing.T) {
 		w.leaveOut("1/10 CARD -500")
 		w.wantChecked("after 1/9 up to 1/11")
 	})
+	// Only what the user left out: if the file says that a row is in no total, it is in the
+	// balance all the same.
+	t.Run("the file leaves a row out", func(t *testing.T) {
+		no := false
+		for left, gaps := range map[int64][]string{1900: nil, 2400: {"after 1/9 up to 1/11: 500"}} {
+			w := newWorld(t)
+			w.load(other(otherRow{Day: "1/9", Text: "SHOP", Yen: -20, Account: "bank", Left: 3000},
+				otherRow{Day: "1/10", Text: "FEE", Yen: -500, Account: "bank", InTotals: &no},
+				otherRow{Day: "1/11", Text: "RENT", Yen: -600, Account: "bank", Left: left}))
+			w.wantChecked("after 1/9 up to 1/11", gaps...)
+		}
+	})
 	t.Run("a transfer is marked", func(t *testing.T) {
 		w := newWorld(t)
 		w.load(a)
@@ -171,7 +183,19 @@ func TestTheUserCorrects(t *testing.T) {
 			t.Errorf("kv matched add does not say that the rows do not fit any more:\n%s", said)
 		}
 	})
-	// Nothing after the last day can show it.
+	// The balance of that day is not used then. If it is the first one, or the last one, the row
+	// is not checked, and kv says which days are.
+	t.Run("such a row on the first day", func(t *testing.T) {
+		w := newWorld(t)
+		w.load(statement(3000, move{"1/7", "A", -1}, move{"1/8", "ATM", -100}, move{"1/9", "TAX", -30}, move{"1/10", "SHOP", -20}),
+			statement(2999, move{"1/8", "ATM", -100}))
+		w.wantChecked("after 1/8 up to 1/10")
+		said := w.addMatched()
+		w.wantChecked("after 1/9 up to 1/10")
+		if !strings.Contains(said, "2027-01-09") || !strings.Contains(said, "2027-01-10") || strings.Contains(said, "2027-01-08") {
+			t.Errorf("kv matched add does not say which days are checked now:\n%s", said)
+		}
+	})
 	t.Run("such a row on the last day", func(t *testing.T) {
 		w := newWorld(t)
 		w.load(statement(3000, move{"1/7", "A", -1}, move{"1/8", "SHOP", -20}, move{"1/9", "TAX", -30}, move{"1/10", "ATM", -100}),
@@ -180,6 +204,39 @@ func TestTheUserCorrects(t *testing.T) {
 		w.addMatched()
 		w.wantChecked("after 1/8 up to 1/9")
 	})
+}
+
+// Every account is checked on its own.
+func TestTwoAccounts(t *testing.T) {
+	second := func(first, last int64) file {
+		return other(otherRow{Day: "1/8", Text: "SHOP", Yen: -5, Account: "second", Left: first},
+			otherRow{Day: "1/10", Text: "RENT", Yen: -70, Account: "second", Left: last})
+	}
+	bank := []file{statement(0, move{"1/5", "SALARY", 9000}, move{"1/8", "SHOP", -20}, move{"1/10", "CARD", -500}),
+		statement(8480, move{"1/12", "ATM", -1000}, move{"1/17", "RENT", -2000}), statement(5480, move{"1/18", "SHOP", -50}, move{"1/24", "CARD", -150})}
+	for name, c := range map[string]struct {
+		files []file
+		want  []string
+	}{
+		"both fit": {append(slices.Clone(bank), second(700, 630)), []string{"bank after 1/8 up to 1/24", "second after 1/8 up to 1/10"}},
+		"one does not fit": {append(slices.Clone(bank), second(700, 600)),
+			[]string{"bank after 1/8 up to 1/24", "second after 1/8 up to 1/10", "second after 1/8 up to 1/10: -30"}},
+		"the other one does not fit": {[]file{bank[0], bank[2], second(700, 630)},
+			[]string{"bank after 1/8 up to 1/24", "bank after 1/10 up to 1/24: -3000", "second after 1/8 up to 1/10"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			inEveryOrder(t, newWorld, c.files, func(w *world) { w.wantAllChecked(c.want...) })
+		})
+	}
+	// The import of a file for one account still names the other one.
+	w := newWorld(t)
+	w.load(second(700, 600))
+	w.putInInbox(bank[0])
+	if out := w.mustKv("import", "--inbox"); !slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool {
+		return strings.Contains(l, "second") && strings.Contains(l, "2027-01-08") && strings.Contains(l, "2027-01-10") && strings.Contains(l, "-30")
+	}) {
+		t.Errorf("kv does not name the account second:\n%s", out)
+	}
 }
 
 // saysNumber finds a line with this number that is about this.
@@ -248,7 +305,9 @@ func TestAfterME(t *testing.T) {
 	})
 	t.Run("before the ME files are imported", func(t *testing.T) {
 		w := afterMove(t, last...)
-		w.load(bank)
+		if r := w.try(bank); r.Inserted != 3 || r.SkippedByCutover != 4 {
+			t.Errorf("%d rows stored and %d skipped, want 3 and 4: %+v", r.Inserted, r.SkippedByCutover, r)
+		}
 		w.want("11/25 CAFE -410", "11/30 RENT -900", "12/2 CARD -500")
 		w.wantBalances(balances...)
 		w.wantChecked("after 11/25 up to 12/2")

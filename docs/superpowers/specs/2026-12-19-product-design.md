@@ -512,7 +512,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
   It changes nothing.
   - A place is also fine if the rows add up without those that the user left out of totals. So
     the message ends when the user leaves out a row that is there twice, and does not start
-    when a real row is left out.
+    when a real row is left out. A row that the file itself leaves out of totals always counts
+    here: it is in the balance of the bank.
   - **A balance is used only if its day is complete:** as many rows of the account are stored
     for that day as its file had. If more are stored, the balance can be from the middle of
     the day, and the check goes on to the next balance. The rows of that day are then in the
@@ -757,7 +758,8 @@ as `ai`.
   `kv transfer <row>`. **[Decided]**
   - kv marks this row and all others with the same account and normalized description, and
     remembers it for rows that come later. `kv transfer <row> --off` takes it back for all
-    of them, and `kv transfer` alone lists what kv remembers.
+    of them, and `kv transfer` alone lists what kv remembers, with the newest row of
+    each.
   - **No spending disappears unseen.** The same description can stand for a transfer and for
     spending, for example two payments to different people. So: **[Decided]**
     - Before it changes anything, kv lists the rows that get the mark or lose it, with date

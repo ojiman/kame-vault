@@ -126,6 +126,8 @@ type otherRow struct {
 	Yen       int64
 	Account   string // the ID of the account
 	Transfer  *bool  // nil = the file does not say it
+	InTotals  *bool  // the same
+	Left      int64  // the balance after the last row of a day, in that row; 0 = the file has none
 }
 
 // otherBank is a plugin for these files.
@@ -147,7 +149,18 @@ func (otherBank) Parse(r io.Reader, _ string) (*pluginkit.Result, error) {
 			return nil, err
 		}
 		res.Transactions = append(res.Transactions, pluginkit.Transaction{Line: i + 1, AccountRef: x.Account, Date: date,
-			Amount: pluginkit.Money{Minor: x.Yen, Currency: "JPY"}, Description: x.Text, Hints: pluginkit.Hints{IsTransfer: x.Transfer}})
+			Amount: pluginkit.Money{Minor: x.Yen, Currency: "JPY"}, Description: x.Text,
+			Hints: pluginkit.Hints{IsTransfer: x.Transfer, IncludeInTotals: x.InTotals}})
+		if x.Left != 0 {
+			day := 0
+			for _, y := range rows {
+				if y.Account == x.Account && y.Day == x.Day {
+					day++
+				}
+			}
+			res.Balances = append(res.Balances, pluginkit.Balance{Line: i + 1, AccountRef: x.Account, Date: date,
+				Amount: pluginkit.Money{Minor: x.Left, Currency: "JPY"}, Rows: day})
+		}
 	}
 	return res, nil
 }
@@ -163,6 +176,8 @@ type world struct {
 	config  *config.Config
 	store   *store.Store
 	plugins []pluginkit.Plugin
+	asked   string // what the last command said before it read the answer
+	waiting func() // runs once at that moment
 }
 
 func settings() object {
@@ -293,8 +308,31 @@ func (w *world) kv(answer string, args ...string) (code int, output string) {
 
 func (w *world) run(terminal bool, answer io.Reader, args ...string) (code int, output string) {
 	var out bytes.Buffer
+	w.asked = ""
+	if answer != nil {
+		answer = &person{w: w, out: &out, answer: answer}
+	}
 	code = cli.Run(args, cli.Env{DataDir: w.dir, Terminal: terminal, Plugins: w.plugins, Stdin: answer, Stdout: &out, Stderr: &out})
 	return code, out.String()
+}
+
+// person answers a question, and remembers what was there to read before.
+type person struct {
+	w      *world
+	out    *bytes.Buffer
+	answer io.Reader
+	read   bool
+}
+
+func (p *person) Read(b []byte) (int, error) {
+	if !p.read {
+		p.read, p.w.asked = true, p.out.String()
+		if p.w.waiting != nil {
+			p.w.waiting()
+			p.w.waiting = nil
+		}
+	}
+	return p.answer.Read(b)
 }
 
 // mustKv is kv for a command that has to work. A question gets a yes.
@@ -448,26 +486,32 @@ func (w *world) wantBalances(want ...string) {
 // ("after 1/10 up to 1/17: -300").
 func (w *world) wantChecked(days string, gaps ...string) {
 	w.t.Helper()
+	want := []string{"bank " + days}
+	for _, g := range gaps {
+		want = append(want, "bank "+g)
+	}
+	w.wantAllChecked(want...)
+}
+
+// wantAllChecked does it for all accounts: "bank after 1/10 up to 1/24".
+func (w *world) wantAllChecked(want ...string) {
+	w.t.Helper()
 	checks, err := w.store.CheckBalances()
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	if len(checks) != 1 || checks[0].Account != "bank" {
-		w.t.Fatalf("checked accounts: %+v, want only bank", checks)
+	var got []string
+	for _, c := range checks {
+		if c.To == (pluginkit.Date{}) {
+			got = append(got, c.Account+" nothing")
+		} else {
+			got = append(got, fmt.Sprintf("%s after %s up to %s", c.Account, short(c.After), short(c.To)))
+		}
+		for _, g := range c.Gaps {
+			got = append(got, fmt.Sprintf("%s after %s up to %s: %d", c.Account, short(g.After), short(g.To), g.Difference.Minor))
+		}
 	}
-	c := checks[0]
-	got := "nothing"
-	if c.To != (pluginkit.Date{}) {
-		got = fmt.Sprintf("after %s up to %s", short(c.After), short(c.To))
-	}
-	if got != days {
-		w.t.Errorf("checked: %s, want %s", got, days)
-	}
-	var list []string
-	for _, g := range c.Gaps {
-		list = append(list, fmt.Sprintf("after %s up to %s: %d", short(g.After), short(g.To), g.Difference.Minor))
-	}
-	wantList(w.t, "places that do not fit", list, gaps)
+	wantList(w.t, "checked days, and places that do not fit", got, want)
 }
 
 // linesAbout counts the lines of an output that show this row, with its number, date,

@@ -69,6 +69,18 @@ func TestStatement(t *testing.T) {
 	}
 }
 
+// Another program can write the same file with other line ends, or without quotes. That
+// changes nothing in it.
+func TestQuotesAndLineEnds(t *testing.T) {
+	all := statement(0, move{"1/5", "SALARY", 9000}, move{"1/10", "CARD", -500}).text
+	for _, text := range []string{strings.ReplaceAll(all, "\r", ""), strings.ReplaceAll(all, `"`, "")} {
+		w := newWorld(t)
+		w.load(file{"FutsuRireki.csv", text})
+		w.want("1/5 SALARY 9000", "1/10 CARD -500")
+		w.wantBalances("1/10 8500")
+	}
+}
+
 // A file without a row is fine.
 func TestOnlyTheHeadings(t *testing.T) {
 	w := newWorld(t)
@@ -120,7 +132,7 @@ func TestUnexpectedLines(t *testing.T) {
 	}
 	for name, c := range map[string]struct {
 		lines []string
-		line  int // 0 if the problem is not in one line
+		line  int // 0 if it is the first line; then kv can also say that it does not know the file
 	}{
 		"other headings":             {change(1, strings.Replace(headings, "差引残高", "残高", 1)), 0},
 		"no headings":                {change(1), 0},
@@ -142,14 +154,14 @@ func TestUnexpectedLines(t *testing.T) {
 		"a comma in the amount":      {change(4, `"2027年1月5日","SECRET","","JPY","10,000.000000","","10000.000000"`), 4},
 		"not a number":               {change(5, `"2026年12月31日","SECRET","","JPY","","SECRET","0.000000"`), 5},
 		"no balance":                 {change(5, `"2026年12月31日","SECRET","","JPY","","100.000000",""`), 5},
-		"an amount does not fit":     {change(3, `"2027年1月10日","SECRET","","JPY","","201.000000","9800.000000"`), 0},
-		"a balance does not fit":     {change(2, `"2027年1月10日","SECRET","","JPY","","1500.000000","8301.000000"`), 0},
-		"a row is missing":           {change(3), 0},
-		"two rows of a day swapped":  {[]string{headings, good[2], good[1], good[3], good[4]}, 0},
-		"the oldest row is first":    {[]string{headings, good[4], good[3], good[2], good[1]}, 0},
+		"an amount does not fit":     {change(3, `"2027年1月10日","SECRET","","JPY","","201.000000","9800.000000"`), 3},
+		"a balance does not fit":     {change(2, `"2027年1月10日","SECRET","","JPY","","1500.000000","8301.000000"`), 2},
+		"a row is missing":           {change(3), 2},
+		"two rows of a day swapped":  {[]string{headings, good[2], good[1], good[3], good[4]}, 2},
+		"the oldest row is first":    {[]string{headings, good[4], good[3], good[2], good[1]}, 2},
 		// The amounts fit, but not the order of the days.
 		"a newer day below an older one": {[]string{headings, `"2027年1月5日","SECRET","","JPY","","1500.000000","8300.000000"`,
-			`"2027年1月10日","SECRET","","JPY","","200.000000","9800.000000"`}, 0},
+			`"2027年1月10日","SECRET","","JPY","","200.000000","9800.000000"`}, 2},
 		"something after the last row": {append(slices.Clone(good), "SECRET"), 6},
 		"a quote is not closed":        {append(slices.Clone(good), `"SECRET`), 6},
 		"cut off":                      {change(5, `"2026年12月31日","SECRET","","JPY"`), 5},
@@ -159,18 +171,26 @@ func TestUnexpectedLines(t *testing.T) {
 			w.load(statement(100, move{"1/4", "BEFORE", 50}))
 			f := lines(c.lines...)
 			// kv can also refuse it because no plugin knows it. The plugin itself has to refuse it too.
-			said := w.refuse(f)
+			said := map[string]string{"kv import": w.refuse(f)}
 			if r, err := sonyBank(t).Parse(strings.NewReader(f.text), f.name); err == nil {
 				t.Errorf("the plugin takes it: %+v", r)
 			} else {
-				said += "\n" + err.Error()
+				said["the plugin"] = err.Error()
 			}
-			if c.line > 0 && !strings.Contains(said, fmt.Sprintf("line %d:", c.line)) {
-				t.Errorf("kv does not name line %d: %q", c.line, said)
+			// If a row does not fit the one below it, both lines are right.
+			below := c.line
+			if slices.Contains([]string{"an amount does not fit", "a balance does not fit", "a row is missing", "two rows of a day swapped",
+				"the oldest row is first", "a newer day below an older one"}, name) {
+				below++
 			}
-			for _, secret := range []string{"SECRET", "EXAMPLE", "テスト", "1500", "8300", "8301", "9800", "10000", "10,000", "201", "2027", "2026", "USD"} {
-				if strings.Contains(said, secret) {
-					t.Errorf("kv repeats %q: %q", secret, said)
+			for who, text := range said {
+				if c.line > 0 && !strings.Contains(text, fmt.Sprintf("line %d:", c.line)) && !strings.Contains(text, fmt.Sprintf("line %d:", below)) {
+					t.Errorf("%s does not name line %d: %q", who, c.line, text)
+				}
+				for _, secret := range []string{"SECRET", "EXAMPLE", "テスト", "1500", "8300", "8301", "9800", "10000", "10,000", "201", "2027", "2026", "USD"} {
+					if strings.Contains(text, secret) {
+						t.Errorf("%s repeats %q: %q", who, secret, text)
+					}
 				}
 			}
 			w.want("1/4 BEFORE 50")

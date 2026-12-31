@@ -4,7 +4,8 @@ The transactions of the ordinary account in yen. All examples here are made up.
 
 The file is CP932 (Shift_JIS) with CRLF line ends. Every field is in quotes. The name that
 the site gives is `FutsuRireki.csv`; the plugin goes by the column headings and not by the
-name.
+name. Other line ends, or fields without quotes, change nothing in the file, so the plugin
+reads them too.
 
 ```
 "取引日","摘要","参考情報","通貨","預入額","引出額","差引残高"

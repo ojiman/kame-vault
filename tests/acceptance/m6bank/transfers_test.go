@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -32,9 +33,12 @@ var (
 // too, and those that come later.
 func TestMarkTransfers(t *testing.T) {
 	w := newWorld(t)
-	w.load(january, other(otherRow{"1/10", "CARD", -444, "second", nil}))
+	w.load(january, other(otherRow{Day: "1/10", Text: "CARD", Yen: -444, Account: "second"}))
 	w.wantSpending(300 + 20000 + 50000 + 80000 + 7000 + 400 + 444)
-	out := w.mustKv("transfer", w.id("1/10 CARD -20000"))
+	before := w.dump()
+	w.waiting = func() { w.sameAs(before) }
+	w.mustKv("transfer", w.id("1/10 CARD -20000"))
+	out := w.asked
 	for _, row := range []string{"1/10 CARD -20000", "1/27 CARD -7000"} {
 		if n := w.linesAbout(out, row); n != 1 {
 			t.Errorf("%s is shown %d times before the question, want once:\n%s", row, n, out)
@@ -49,7 +53,7 @@ func TestMarkTransfers(t *testing.T) {
 	w.wantSpending(300 + 50000 + 80000 + 400 + 444)
 
 	// Later rows. The person sees them after the import.
-	w.putInInbox(february, other(otherRow{"2/10", "CARD", -555, "second", nil}))
+	w.putInInbox(february, other(otherRow{Day: "2/10", Text: "CARD", Yen: -555, Account: "second"}))
 	out = w.mustKv("import", "--inbox")
 	if w.linesAbout(out, "2/10 CARD -15000") != 1 || w.linesAbout(out, "2/10 CARD -555") != 0 || w.linesAbout(out, "1/10 CARD -20000") != 0 {
 		t.Errorf("want only the new row that got the mark:\n%s", out)
@@ -62,8 +66,8 @@ func TestMarkTransfers(t *testing.T) {
 	}
 
 	// Taken back, for all of them and for later rows.
-	out = w.mustKv("transfer", w.id("1/27 CARD -7000"), "--off")
-	if w.linesAbout(out, "1/10 CARD -20000") != 1 || w.linesAbout(out, "1/27 CARD -7000") != 1 || w.linesAbout(out, "2/10 CARD -15000") != 1 {
+	w.mustKv("transfer", w.id("1/27 CARD -7000"), "--off")
+	if out = w.asked; w.linesAbout(out, "1/10 CARD -20000") != 1 || w.linesAbout(out, "1/27 CARD -7000") != 1 || w.linesAbout(out, "2/10 CARD -15000") != 1 {
 		t.Errorf("want the three rows that lose the mark:\n%s", out)
 	}
 	w.wantTransfers()
@@ -85,6 +89,9 @@ func TestSpendingWithTheSameText(t *testing.T) {
 			w.load(january)
 			before := w.dump()
 			code, out := w.run(true, answer, "transfer", w.id(sends[0]))
+			if answer != nil {
+				out = w.asked
+			}
 			if code != 0 || w.linesAbout(out, sends[0]) != 1 || w.linesAbout(out, sends[1]) != 1 {
 				t.Errorf("exit code %d; want both rows:\n%s", code, out)
 			}
@@ -96,8 +103,8 @@ func TestSpendingWithTheSameText(t *testing.T) {
 	t.Run("one row alone", func(t *testing.T) {
 		w := newWorld(t)
 		w.load(january)
-		out := w.mustKv("transfer", w.id(sends[0]), "--only")
-		if w.linesAbout(out, sends[0]) != 1 || w.linesAbout(out, sends[1]) != 0 {
+		w.mustKv("transfer", w.id(sends[0]), "--only")
+		if out := w.asked; w.linesAbout(out, sends[0]) != 1 || w.linesAbout(out, sends[1]) != 0 {
 			t.Errorf("want only the row itself:\n%s", out)
 		}
 		w.wantTransfers(sends[0])
@@ -111,7 +118,8 @@ func TestSpendingWithTheSameText(t *testing.T) {
 		w.mustKv("transfer", w.id(sends[1]), "--off")
 		w.wantTransfers(sends[0])
 		// The person names it itself.
-		if out := w.mustKv("transfer", w.id(sends[0]), "--off"); w.linesAbout(out, sends[0]) != 1 {
+		w.mustKv("transfer", w.id(sends[0]), "--off")
+		if out := w.asked; w.linesAbout(out, sends[0]) != 1 {
 			t.Errorf("want the row that loses the mark:\n%s", out)
 		}
 		w.wantTransfers()
@@ -153,9 +161,13 @@ func TestSpendingWithTheSameText(t *testing.T) {
 	t.Run("a row comes in before the answer", func(t *testing.T) {
 		w := newWorld(t)
 		w.load(january)
-		code, out := w.run(true, &slowAnswer{func() { w.load(february) }}, "transfer", w.id(sends[0]))
-		if code == 0 {
-			t.Errorf("kv changed other rows than it showed:\n%s", out)
+		w.waiting = func() { w.load(february) }
+		code, out := w.kv("y\n", "transfer", w.id(sends[0]))
+		if w.linesAbout(w.asked, sends[0]) != 1 || w.linesAbout(w.asked, sends[1]) != 1 {
+			t.Errorf("want both rows before the answer:\n%s", w.asked)
+		}
+		if why := strings.Fields(strings.TrimPrefix(out, w.asked)); code == 0 || len(why) < 4 {
+			t.Errorf("exit code %d; kv does not say why it changed nothing:\n%s", code, out)
 		}
 		w.wantTransfers()
 		w.load(statement(676989, move{"3/9", "SHOP", -320}, move{"3/12", "SEND", -50002}))
@@ -163,16 +175,14 @@ func TestSpendingWithTheSameText(t *testing.T) {
 	})
 }
 
-// slowAnswer says yes, but something happens before.
-type slowAnswer struct{ before func() }
-
-func (a *slowAnswer) Read(p []byte) (int, error) {
-	if a.before == nil {
-		return 0, io.EOF
-	}
-	a.before()
-	a.before = nil
-	return copy(p, "y\n"), nil
+// Spaces and wide letters do not matter in a description, and everything else does (§6.4).
+func TestTheSameTextInWideLetters(t *testing.T) {
+	w := newWorld(t)
+	w.load(statement(9000, move{"1/8", "SHOP", -1}, move{"1/10", "CARD 1", -500}, move{"1/11", "ＣＡＲＤ１", -600}, move{"1/12", "CARD 2", -700}))
+	w.mustKv("transfer", w.id("1/10 CARD 1 -500"))
+	w.wantTransfers("1/10 CARD 1 -500", "1/11 ＣＡＲＤ１ -600")
+	w.load(statement(7199, move{"1/20", "SHOP", -1}, move{"1/21", "Ｃard　1", -510}, move{"1/22", "CARD　1", -520}))
+	w.wantTransfers("1/10 CARD 1 -500", "1/11 ＣＡＲＤ１ -600", "1/22 CARD　1 -520")
 }
 
 // Rows from another file than one of a bank cannot get the mark, also not from what kv
@@ -196,7 +206,7 @@ func TestOnlyBankRows(t *testing.T) {
 		w := makeWorld(t, s)
 		w.load(january, cardFile("202702", move{"1/9", "SHOP", -444}))
 		refused(w, "1/9 SHOP -444")
-		if out := w.mustKv("transfer", w.id("1/8 SHOP -300")); w.linesAbout(out, "1/9 SHOP -444") != 0 {
+		if out := w.mustKv("transfer", w.id("1/8 SHOP -300")); w.linesAbout(out, "1/8 SHOP -300") != 1 || w.linesAbout(out, "1/9 SHOP -444") != 0 {
 			t.Errorf("the purchase of the card is shown:\n%s", out)
 		}
 		w.load(cardFile("202703", move{"2/9", "SHOP", -555}))
@@ -220,22 +230,22 @@ func TestOnlyBankRows(t *testing.T) {
 	t.Run("the file says it", func(t *testing.T) {
 		yes, no := true, false
 		w := newWorld(t)
-		w.load(other(otherRow{"1/10", "CARD", -500, "bank", nil}, otherRow{"1/11", "CARD", -600, "bank", &no}, otherRow{"1/12", "CARD", -700, "bank", &yes}))
+		w.load(other(otherRow{Day: "1/10", Text: "CARD", Yen: -500, Account: "bank"}, otherRow{Day: "1/11", Text: "CARD", Yen: -600, Account: "bank", Transfer: &no}, otherRow{Day: "1/12", Text: "CARD", Yen: -700, Account: "bank", Transfer: &yes}))
 		w.wantTransfers("1/12 CARD -700")
 		refused(w, "1/11 CARD -600", "1/12 CARD -700")
 		w.mustKv("transfer", w.id("1/10 CARD -500"))
 		w.wantTransfers("1/10 CARD -500", "1/12 CARD -700")
-		w.load(other(otherRow{"1/20", "CARD", -510, "bank", nil}, otherRow{"1/21", "CARD", -610, "bank", &no}))
+		w.load(other(otherRow{Day: "1/20", Text: "CARD", Yen: -510, Account: "bank"}, otherRow{Day: "1/21", Text: "CARD", Yen: -610, Account: "bank", Transfer: &no}))
 		w.wantTransfers("1/10 CARD -500", "1/12 CARD -700", "1/20 CARD -510")
 		w.mustKv("transfer", w.id("1/10 CARD -500"), "--off")
 		w.wantTransfers("1/12 CARD -700")
 	})
 	t.Run("rows without a description", func(t *testing.T) {
 		w := newWorld(t)
-		w.load(other(otherRow{"1/10", "", -500, "bank", nil}, otherRow{"1/11", "", -600, "bank", nil}))
+		w.load(other(otherRow{Day: "1/10", Text: "", Yen: -500, Account: "bank"}, otherRow{Day: "1/11", Text: "", Yen: -600, Account: "bank"}))
 		w.mustKv("transfer", w.id("1/10  -500")) // they have nothing in common
 		w.wantTransfers("1/10  -500")
-		w.load(other(otherRow{"1/12", "", -700, "bank", nil}))
+		w.load(other(otherRow{Day: "1/12", Text: "", Yen: -700, Account: "bank"}))
 		w.wantTransfers("1/10  -500")
 	})
 	t.Run("no such row", func(t *testing.T) {
@@ -250,18 +260,31 @@ func TestOnlyBankRows(t *testing.T) {
 	})
 }
 
-// The purchases of a card and its payment count once if kv has both files. Without the file
-// of the card, the payment stays spending until the user marks it.
+// The purchases of a card and its payment count once, after the user has marked the payment.
+// kv never marks it on its own, also if it could guess it.
 func TestCardPayment(t *testing.T) {
 	bank := statement(100000, move{"2/9", "INTEREST", 5}, move{"2/10", "CARD", -20000}, move{"2/11", "OTHER CARD", -30000})
 	card := cardFile("202702", move{"1/5", "SHOES", -8000}, move{"1/9", "TRAIN", -12000})
-	inEveryOrder(t, newWorld, []file{bank, card}, func(w *world) {
-		if len(w.transactions()) == 5 && !w.row("2/10 CARD -20000").IsTransfer {
+	for name, c := range map[string]struct {
+		files []file
+		first int64 // spending after the first file
+	}{"bank first": {[]file{bank, card}, 50000}, "card first": {[]file{card, bank}, 20000}} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.load(c.files[0])
+			w.wantTransfers()
+			w.wantSpending(c.first)
+			w.load(c.files[1])
+			w.wantTransfers()
 			w.wantSpending(20000 + 20000 + 30000)
 			w.mustKv("transfer", w.id("2/10 CARD -20000"))
-		}
-		w.wantSpending(20000 + 30000)
-	})
+			w.wantTransfers("2/10 CARD -20000")
+			w.wantSpending(20000 + 30000)
+			w.load(c.files...)
+			w.wantTransfers("2/10 CARD -20000")
+			w.wantSpending(20000 + 30000)
+		})
+	}
 }
 
 // A transfer is in no list of spending. It has no category that kv worked out, and gets the
@@ -340,23 +363,25 @@ func TestTransfersElsewhere(t *testing.T) {
 			t.Errorf("kv does not show the added row that got the mark:\n%s", out)
 		}
 	})
-	// The page can take back the last change of a category, but not over a mark.
-	t.Run("undo", func(t *testing.T) {
+	// The page can take back the last change of a category, but not after a mark, whatever row
+	// it is on.
+	for _, args := range [][]string{{"1/12 SEND -50000", "--only"}, {"1/10 CARD -20000"}, {"1/10 CARD -20000", "--only"}} {
 		w := newWorld(t)
 		w.load(january)
 		change, err := w.store.ChangeCategory(w.row("1/12 SEND -50000").ID, "日用品")
 		if err != nil {
 			t.Fatal(err)
 		}
-		w.mustKv("transfer", w.id("1/12 SEND -50000"), "--only")
+		w.mustKv(append([]string{"transfer", w.id(args[0])}, args[1:]...)...)
 		if err := w.store.UndoCategory(change); !errors.Is(err, store.ErrTooLate) {
-			t.Errorf("undo after the mark: %v, want %v", err, store.ErrTooLate)
+			t.Errorf("undo after kv transfer %q: %v, want %v", args, err, store.ErrTooLate)
 		}
 		w.wantCategory("1/12 SEND -50000", "日用品 user")
-	})
+	}
 }
 
-// The page shows the number that kv transfer needs, also of a row that has a category.
+// The page shows the number that kv transfer needs in the last column, also of a row that has
+// a category.
 func TestNumberOnThePage(t *testing.T) {
 	w := newWorld(t)
 	w.load(january)
@@ -384,10 +409,19 @@ func TestNumberOnThePage(t *testing.T) {
 	site.ServeHTTP(answer, page)
 
 	found := 0
-	number := regexp.MustCompile(`(?s)data-field="number"[^>]*>\s*#?([0-9]+)\s*<`)
+	number := regexp.MustCompile(`(?s)<td([^>]*) data-field="number"([^>]*)>\s*#?([0-9]+)\s*</td>\s*</tr>$`)
 	for _, row := range regexp.MustCompile(`(?s)<tr[^>]* data-row="([0-9]+)".*?</tr>`).FindAllStringSubmatch(answer.Body.String(), -1) {
-		if m := number.FindAllStringSubmatch(row[0], -1); len(m) != 1 || m[0][1] != row[1] {
-			t.Errorf("row %s shows the numbers %q", row[1], m)
+		m := number.FindStringSubmatch(row[0])
+		if m == nil || strings.Contains(m[1]+m[2], "hidden") || strings.Contains(m[1]+m[2], "style") {
+			t.Errorf("the last column of row %s does not show its number: %q", row[1], m)
+			continue
+		}
+		// The number has to be the one that kv knows.
+		if !slices.ContainsFunc(w.transactions(), func(tx store.Transaction) bool {
+			return strconv.FormatInt(tx.ID, 10) == m[3] && strings.Contains(row[0], tx.Description) && strings.Contains(row[0], tx.Date.String()) &&
+				strings.Contains(row[0], strings.TrimPrefix(yen(tx.Amount.Minor), "-"))
+		}) {
+			t.Errorf("the number %s belongs to another row", m[3])
 		}
 		found++
 	}
@@ -399,12 +433,12 @@ func TestNumberOnThePage(t *testing.T) {
 // Without a terminal, kv says the same about two people who have files of the same form, but
 // other accounts, descriptions, days, and amounts. So its output tells none of them.
 func TestNothingPrivateWithoutATerminal(t *testing.T) {
-	type person struct {
-		account, name, card, send string
-		day                       string // the days are 1x or 2x
-		yen                       int
+	type someone struct {
+		account, name, card, send, shop, next string
+		day                                   string // the days are 1x or 2x
+		yen                                   int
 	}
-	outputs := func(p person) (out []string) {
+	outputs := func(p someone) (out []string) {
 		s := settings()
 		s["accounts"].([]object)[0]["id"], s["accounts"].([]object)[0]["name"] = p.account, p.name
 		s["account_refs"].([]object)[0]["account"], s["account_refs"].([]object)[2]["account"] = p.account, p.account
@@ -429,12 +463,12 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 			}
 		}
 		all := 1000 * p.yen
-		in(0, statement(all, m(1, "FIRST", 1), m(2, p.card, 2), m(3, p.send, 3)))
-		in(0, statement(all-20*p.yen, m(5, "NEXT", 1), m(6, p.card, 2))) // something is missing
+		in(0, statement(all, m(1, p.shop, 1), m(2, p.card, 2), m(3, p.send, 3)))
+		in(0, statement(all-20*p.yen, m(5, p.next, 1), m(6, p.card, 2))) // something is missing
 		w.mustKv("transfer", first(w, p.card))
-		in(0, statement(all-23*p.yen, m(7, p.card, 4), m(8, p.send, 1), m(8, p.card, 1))) // two get the mark
-		in(0, statement(all-22*p.yen, m(7, "NEXT", 2), m(8, p.send, 1), m(8, p.card, 1))) // another balance for the last day
-		in(1, lines(append(slices.Clone(good[:2]), strings.ReplaceAll(good[2], "EXAMPLE ATM", p.send+`","`+p.card))...))
+		in(0, statement(all-26*p.yen, m(7, p.card, 4), m(7, p.card, 2), m(8, p.send, 1), m(8, p.card, 1))) // missing again; three get the mark
+		in(0, statement(all-22*p.yen, m(7, p.next, 2), m(8, p.send, 1), m(8, p.card, 1)))                  // another balance for the last day
+		in(1, statement(all, m(1, p.shop+`","`+p.card, 1)))
 		in(1, file{"TeikiRireki.csv", cp932(timeDeposits + "\r\n")})
 		run(1, "transfer")
 		run(1, "transfer", first(w, p.send))
@@ -442,19 +476,25 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 		run(1, "matched", "list")
 		return out
 	}
-	one := outputs(person{"bank", "Example Bank", "CARD", "SEND", "1", 111})
-	two := outputs(person{"savings", "My Savings", "PLASTIC", "RENT", "2", 23456})
+	one := outputs(someone{"bank", "Example Bank", "CARD", "SEND", "SHOP", "NEXT", "1", 111})
+	two := outputs(someone{"savings", "My Savings", "PLASTIC", "RENT", "CAFE", "TAX", "2", 23456})
 	for i := range one {
 		if one[i] != two[i] {
 			t.Errorf("the output depends on what is in the files or in kv.json:\n%s\n%s", one[i], two[i])
 		}
 	}
-	// It does say how many places do not fit, and how many rows got the mark.
-	if !saysNumber(one[1], "1", "balance") {
-		t.Errorf("kv does not say that one place does not fit:\n%s", one[1])
+	// It does say how many places do not fit, and how many rows got the mark: this number, and
+	// no other one in the line.
+	says := func(output, number, about string) bool {
+		return slices.ContainsFunc(strings.Split(output, "\n"), func(line string) bool {
+			return strings.Contains(line, about) && slices.Equal(regexp.MustCompile(`[0-9]+`).FindAllString(line, -1), []string{number})
+		})
 	}
-	if !saysNumber(one[2], "2", "transfer") {
-		t.Errorf("kv does not say that two rows got the mark:\n%s", one[2])
+	if !says(one[1], "1", "balance") || !says(one[2], "2", "balance") {
+		t.Errorf("kv does not say that one place does not fit, and then two:\n%s\n%s", one[1], one[2])
+	}
+	if !says(one[2], "3", "transfer") {
+		t.Errorf("kv does not say that three rows got the mark:\n%s", one[2])
 	}
 }
 
