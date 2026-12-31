@@ -347,7 +347,8 @@ func TestHost(t *testing.T) {
 
 func TestHeaders(t *testing.T) {
 	w := newWorld(t, secret)
-	b, visitor := w.owner(), w.visitor()
+	b, visitor, stranger := w.owner(), w.visitor(), w.visitor()
+	stranger.host = "evil.example"
 	_, filtered := b.choose("text", "SECRET")
 	answers := map[string]answer{
 		"the page":          b.get("/transactions"),
@@ -357,6 +358,7 @@ func TestHeaders(t *testing.T) {
 		"no session":        visitor.get("/transactions"),
 		"log-in page":       visitor.get("/login"),
 		"wrong key":         visitor.login("x"),
+		"another host":      stranger.get("/login"),
 		"another site":      b.post("/filter", url.Values{}, "Origin: null"),
 		"a wrong filter":    b.post("/filter", url.Values{"category": {"x"}}),
 		"a filter":          b.post("/filter", url.Values{"text": {"SECRET"}}),
@@ -490,7 +492,7 @@ func onlyAt(t *testing.T, s running, own ...string) {
 			continue
 		}
 		res.Body.Close()
-		if res.Header.Get("Content-Security-Policy") != "" { // it is kv, not another program
+		if res.Header.Get("Content-Security-Policy") != "" { // it is kv (see TestHeaders), not another program
 			t.Errorf("kv serve at %s answers on another address too", own[0])
 		}
 	}
