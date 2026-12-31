@@ -28,6 +28,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"maps"
 	"net/http"
@@ -651,17 +652,24 @@ func (p *page) total(name string) int {
 }
 
 // toCheck returns the rows to check of all periods, like "12-10 SHOP: large new", the
-// newest first.
+// newest day first. The order within a day is up to kv, so here it is always by text.
 func (b *browser) toCheck() []string {
 	b.t.Helper()
 	p := b.open("/transactions?show=check")
-	out := []string{}
-	for _, r := range p.rows() {
+	out, day, first := []string{}, "9999", 0
+	for i, r := range p.rows() {
+		if date := p.field(r, "date"); date > day {
+			b.t.Errorf("%s is listed after %s", date, day)
+		} else if date < day {
+			slices.Sort(out[first:])
+			day, first = date, i
+		}
 		out = append(out, strings.TrimSpace(p.field(r, "date")[5:]+" "+p.field(r, "description"))+": "+p.reasons(r))
 		if p.checked(r) != "no" {
 			b.t.Errorf("%s is listed, and checked is %q", out[len(out)-1], p.checked(r))
 		}
 	}
+	slices.Sort(out[first:])
 	p.wantTotal("rows", len(out))
 	p.wantTotal("to-check", len(out))
 	return out
@@ -837,11 +845,36 @@ func (b *browser) refused(what string, r request, headers ...string) answer {
 	b.t.Helper()
 	before := b.state()
 	a := b.press(r, headers...)
-	if a.code < 400 || a.code > 499 || strings.Contains(a.body, "data-row") {
+	if a.code < 400 || a.code > 499 {
 		b.t.Errorf("%s: %s: status %d, to %q", what, r.target, a.code, a.location)
 	}
+	b.noData(what+", "+r.target, a)
 	b.same(what, b.state(), before)
 	return a
+}
+
+// noData checks that an answer says nothing about any stored row, not even as plain text.
+func (w *world) noData(what string, a answer) {
+	w.t.Helper()
+	private := []string{"data-row"}
+	for _, x := range w.all() {
+		private = append(private, x.Description, x.Memo)
+		if n := max(x.Amount.Minor, -x.Amount.Minor); n >= 1000 {
+			private = append(private, itoa(n), fmt.Sprintf("%d,%03d", n/1000, n%1000))
+		}
+	}
+	for _, x := range w.config.Accounts {
+		private = append(private, x.ID, x.Name)
+	}
+	where, err := url.QueryUnescape(a.location)
+	if err != nil {
+		w.t.Errorf("%s: to %q: %v", what, a.location, err)
+	}
+	for _, text := range private {
+		if text = strings.TrimSpace(text); text != "" && strings.Contains(html.UnescapeString(a.body)+"\n"+where, text) {
+			w.t.Errorf("%s: the answer has %q", what, text)
+		}
+	}
 }
 
 // id is the number of the only row with this description.

@@ -14,7 +14,7 @@ import (
 var some = []tx{
 	{Day: "2026-12-14", Text: "NEW SHOP", Amount: -300, Category: "食費"},
 	{Day: "2026-12-13", Text: "TV", Amount: -50000},
-	{Day: "2026-12-12", Text: "CAFE", Amount: -620, Memo: "one"},
+	{Day: "2026-12-12", Text: "CAFE", Amount: -620, Memo: "MEMO OF THE CAFE"},
 	{Day: "2026-12-11", Text: "MOVED", Amount: -7000, Flag: "transfer"},
 	{Day: "2026-03-02", Text: "CAFE", Amount: -1},
 }
@@ -80,6 +80,19 @@ func TestCheckedStays(t *testing.T) {
 	// A third one is a new question. The two that are checked stay checked.
 	w.load(cafe("4"))
 	b.wantToCheck("12-12 CAFE: repeated")
+	listed := b.open("/transactions?show=check").rows()[0].attr["data-row"]
+	month := b.open(december)
+	for _, x := range w.all() {
+		id := itoa(x.ID)
+		if (x.ExternalID == "4") != (id == listed) {
+			t.Errorf("the row %s from the bank is listed: %v", x.ExternalID, id == listed)
+		}
+		if x.ExternalID == "1" || x.ExternalID == "2" {
+			if got := month.checked(month.root.with("data-row", id)[0]); got != "yes" {
+				t.Errorf("the row %s from the bank: checked %q", x.ExternalID, got)
+			}
+		}
+	}
 }
 
 func TestLeaveOutOfTotals(t *testing.T) {
@@ -254,9 +267,10 @@ func TestWhoCanChange(t *testing.T) {
 	before := w.state()
 	unchanged := func(what string, r request, a answer, codes ...int) {
 		t.Helper()
-		if !slices.Contains(codes, a.code) || strings.Contains(a.body, "data-row") || a.code == http.StatusSeeOther && a.location != "/login" {
+		if !slices.Contains(codes, a.code) || a.code == http.StatusSeeOther && a.location != "/login" {
 			t.Errorf("%s, %s: status %d, to %q", what, r.target, a.code, a.location)
 		}
+		w.noData(what+", "+r.target, a)
 		w.same(what+", "+r.target, w.state(), before)
 	}
 
@@ -328,9 +342,11 @@ func TestChangesWithChangedSettings(t *testing.T) {
 	before := w.state()
 	w.write("kv.json", w.read("kv.json")+"\n")
 	for name, r := range changes {
-		if a := b.press(r); a.code != http.StatusServiceUnavailable || !strings.Contains(a.body, "kv.json") {
+		a := b.press(r)
+		if a.code != http.StatusServiceUnavailable || !strings.Contains(a.body, "kv.json") {
 			t.Errorf("%s: status %d", name, a.code)
 		}
+		w.noData(name, a)
 		w.same(name, w.state(), before)
 	}
 }
@@ -340,15 +356,23 @@ func TestBackToTheSameList(t *testing.T) {
 	w := newWorld(t, append(slices.Clone(some),
 		tx{Day: "2026-12-15", Text: "TELESCOPE", Amount: -5, Account: "umi_dollar", Currency: "USD", Category: "食費/外食"})...)
 	b := w.owner()
+	// ready opens a list, and returns a change that can be sent from there. An undo needs a
+	// change of a category before it.
+	ready := func(target, what string) request {
+		p := b.open(target)
+		if what == "undo" {
+			return b.undoOf(b.done(p.fill(p.form(p.rows()[0], "category"))))
+		}
+		return p.fill(p.form(p.rows()[0], what))
+	}
 	filtered, _ := b.choose("text", "telescope", "account", "umi_dollar", "category", "食費")
 	for _, target := range []string{december, "/transactions?show=check", december + "&yen=none", filtered, filtered + "&show=check", filtered + "&yen=none"} {
 		from, err := url.Parse(target)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, what := range []string{"totals", "category", "checked"} {
-			p := b.open(target)
-			r := p.fill(p.form(p.rows()[0], what))
+		for _, what := range []string{"totals", "category", "undo", "checked"} {
+			r := ready(target, what)
 			a := b.press(r)
 			to, err := url.Parse(a.location)
 			if err != nil || a.code != http.StatusSeeOther || to.Path != "/transactions" || to.Host != "" {
@@ -375,8 +399,8 @@ func TestBackToTheSameList(t *testing.T) {
 				}
 			}
 			// Back to what it was, for the next one.
-			if what != "category" {
-				p = b.open(december)
+			if what == "totals" || what == "checked" {
+				p := b.open(december)
 				for _, row := range p.rows() {
 					if row.attr["data-row"] == strings.Split(r.target, "/")[2] {
 						b.done(p.fill(p.form(row, what)))
@@ -387,15 +411,10 @@ func TestBackToTheSameList(t *testing.T) {
 	}
 
 	// No field of a form can send the browser somewhere else.
-	p := b.open(filtered)
-	for _, what := range []string{"totals", "category", "checked"} {
-		good := p.fill(p.form(p.rows()[0], what))
-		for name := range good.fields {
+	for _, what := range []string{"totals", "category", "undo", "checked"} {
+		for name := range ready(filtered, what).fields {
 			for _, bad := range []string{"https://evil.example/", "//evil.example/", `/\evil.example`, "/logout", "\r\nX: y"} {
-				r := request{good.target, url.Values{}}
-				for k, v := range good.fields {
-					r.fields[k] = slices.Clone(v)
-				}
+				r := ready(filtered, what)
 				r.fields.Set(name, bad)
 				a := b.press(r)
 				if a.code == http.StatusSeeOther {

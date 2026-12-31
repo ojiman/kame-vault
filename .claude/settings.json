@@ -46,7 +46,11 @@
       "git push *",
       "git fetch *",
       "git pull *",
-      "gh *",
+      "gh pr *",
+      "gh run *",
+      "gh issue *",
+      "gh repo view *",
+      "gh event listen *",
       "rex capture *",
       "rex send *",
       "rex send-key *"

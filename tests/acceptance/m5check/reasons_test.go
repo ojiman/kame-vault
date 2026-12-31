@@ -49,7 +49,7 @@ func TestReasons(t *testing.T) {
 			{Day: "2026-11-10", Text: "MOVED", Amount: -100, Flag: "transfer"}, {Day: "2026-12-10", Text: "MOVED", Amount: -200},
 			{Day: "2026-11-10", Text: "REFUND", Amount: 100}, {Day: "2026-12-10", Text: "REFUND", Amount: -200},
 			{Day: "2026-11-10", Text: "CANCELLED", Amount: -100, Flag: "out"}, {Day: "2026-12-10", Text: "CANCELLED", Amount: -200}},
-			[]string{"12-10 CANCELLED: new", "12-10 REFUND: new", "12-10 MOVED: new"}},
+			[]string{"12-10 CANCELLED: new", "12-10 MOVED: new", "12-10 REFUND: new"}},
 		{"no description, each time", []tx{{Day: "2026-11-10", Text: "", Amount: -100}, {Day: "2026-12-10", Text: "", Amount: -200},
 			{Day: "2026-12-11", Text: " 　", Amount: -300}}, []string{"12-11: new", "12-10: new"}},
 		{"similar names are other shops", with(known("SHOP"), tx{Day: "2026-12-10", Text: "SHOP 2", Amount: -100}, tx{Day: "2026-12-11", Text: "shop", Amount: -100}),
@@ -57,7 +57,7 @@ func TestReasons(t *testing.T) {
 
 		// Repeated.
 		{"the same twice", with(known("A"), tx{Day: "2026-12-10", Text: "A", Amount: -620}, tx{Day: "2026-12-10", Text: "Ａ", Amount: -620}),
-			[]string{"12-10 Ａ: repeated", "12-10 A: repeated"}},
+			[]string{"12-10 A: repeated", "12-10 Ａ: repeated"}},
 		{"the same twice, one is left out of totals", with(known("A"), tx{Day: "2026-12-10", Text: "A", Amount: -620},
 			tx{Day: "2026-12-10", Text: "A", Amount: -620, Flag: "out"}), []string{"12-10 A: repeated", "12-10 A: repeated"}},
 		{"another day, amount, account, or currency is not the same", with(known("A"), tx{Day: "2026-12-10", Text: "A", Amount: -620},
@@ -114,19 +114,38 @@ func TestReasons(t *testing.T) {
 			b := newWorld(t, c.rows...).owner()
 			b.wantToCheck(c.want...)
 
-			// The order of the imports makes no difference. Only rows of one day can change places.
+			// The order of the imports makes no difference.
 			w := newWorld(t)
 			for i := range c.rows {
 				w.load(c.rows[len(c.rows)-1-i])
 			}
-			got, want := w.owner().toCheck(), append([]string{}, c.want...)
-			slices.Sort(got)
-			slices.Sort(want)
-			if !slices.Equal(got, want) {
-				t.Errorf("imported in the other order: %q, want %q", got, want)
-			}
+			w.owner().wantToCheck(c.want...)
 		})
 	}
+}
+
+// It makes no difference for later rows if the earlier ones are checked.
+func TestCheckedHistory(t *testing.T) {
+	file := settings()
+	file["check"] = object{"from": "2026-09-25"}
+	w := makeWorld(t, file)
+	w.load(tx{Day: "2026-10-05", Text: "RENT", Amount: -80000}, tx{Day: "2026-11-05", Text: "RENT", Amount: -80000},
+		tx{Day: "2026-11-06", Text: "SHOP", Amount: -100},
+		tx{Day: "2026-10-07", Text: "CANCELLED", Amount: -80000, Flag: "out"}, tx{Day: "2026-11-07", Text: "CANCELLED", Amount: -80000, Flag: "out"},
+		tx{Day: "2026-10-08", Text: "CANCELLED TOO", Amount: -80000, Flag: "out"}, tx{Day: "2026-11-08", Text: "CANCELLED TOO", Amount: -80000, Flag: "out"})
+	b := w.owner()
+	for _, row := range b.open("/transactions?show=check").rows() {
+		p := b.open("/transactions?show=check")
+		row = p.root.with("data-row", row.attr["data-row"])[0]
+		if p.field(row, "description") != "CANCELLED TOO" {
+			b.done(p.fill(p.form(row, "checked")))
+		}
+	}
+	unchecked := []string{"11-08 CANCELLED TOO: large new", "10-08 CANCELLED TOO: large new"}
+	b.wantToCheck(unchecked...)
+	w.load(tx{Day: "2026-12-05", Text: "RENT", Amount: -80000}, tx{Day: "2026-12-06", Text: "SHOP", Amount: -100},
+		tx{Day: "2026-12-07", Text: "CANCELLED", Amount: -80000}, tx{Day: "2026-12-08", Text: "CANCELLED TOO", Amount: -80000})
+	b.wantToCheck(append([]string{"12-08 CANCELLED TOO: large new", "12-07 CANCELLED: large new"}, unchecked...)...)
 }
 
 // For money of another country, the yen amount is what counts.
