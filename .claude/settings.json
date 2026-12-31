@@ -41,6 +41,16 @@
   },
   "sandbox": {
     "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": [
+      "git push *",
+      "git fetch *",
+      "git pull *",
+      "gh *",
+      "rex capture *",
+      "rex send *",
+      "rex send-key *"
+    ],
     "network": {
       "allowLocalBinding": true,
       "allowedDomains": [
