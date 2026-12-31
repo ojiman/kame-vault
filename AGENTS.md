@@ -43,8 +43,10 @@ with `git config core.hooksPath .githooks`; agents may not change it.
 - Reviews follow `REVIEW.md`: another agent approves the latest commit, and only
   the owner merges. The owner does not read code: fill in the PR template so that
   they can decide from it alone (`REVIEW.md`, "What the owner gets").
-- Only the owner answers a permission prompt of an agent. Never send keys or text
-  to a prompt in the terminal pane of another agent: stop, and tell the owner.
+- Only the owner answers when an agent asks for permission to do something. If
+  another agent's terminal pane shows such a question, send nothing to it: stop,
+  and tell the owner. Normal messages to an agent that waits for input, such as a
+  request for a review, are fine.
 - New dependencies (`go.mod`) need the owner's approval, because few
   dependencies is a security goal of this project.
 - Commit with the GitHub noreply address of the owner, not a personal one

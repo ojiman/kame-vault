@@ -22,14 +22,18 @@ a path from the list is itself high risk.
 The owner merges, when all of these are true:
 
 - CI is green.
-- A reviewer that did not write the change approved the **latest** commit, in a
-  PR comment with `Approve: Yes` and the full SHA. Any new commit needs a new
-  approval.
+- A reviewer that did not write the change approved the **latest** commit, in the
+  review chat, with `Approve: Yes` and the full SHA. A PR comment repeats this.
+  Any new commit needs a new approval.
 - The approval is real. All agents post with the owner's GitHub account, so the
   comment alone does not show who wrote it: the owner checks that the review
   chat says the same.
-- For high risk: the owner has answered every decision in the PR description, and
-  the answers are written there.
+- For high risk: the owner has answered every decision, the answers are in the PR
+  description, and the PR does what they say. If an answer is not what the PR
+  does, the PR changes first, and needs a new approval.
+- For high risk: the approval in the review chat lists the decisions and the
+  risks that stay, in the reviewer's own words, and the PR description has the
+  same ones. So the owner sees that both speak about the same text.
 
 ## What the owner gets
 
@@ -38,7 +42,9 @@ knowledge of the code:
 
 - **What changes** for the person who uses kv.
 - **What can go wrong**, and how bad that is.
-- **What prevents it**, and which test shows that.
+- **What prevents it**, and how that was checked: for what kv does, the test that
+  shows it. For a rule that people or agents have to follow, say what enforces
+  it, or that nothing does.
 - **What risk stays.**
 - **The decision**, if there is one: the options, what each costs, and what the
   author recommends. It is only a decision if another answer would change the
@@ -53,17 +59,21 @@ Nobody else notices if these are wrong:
 - **The description is true and complete.** Compare it with the whole diff. A
   wrong statement, or a high-risk change, a risk, or a decision that is not
   there, is a P1: the owner would decide on a wrong basis. After the approval,
-  only the owner's answers are added to it.
+  only the owner's answers and the record of that review are added to it.
 - **The tests prove what the owner approved.** Go through the list of tests in
-  the plan, and the parts of the design that the PR touches. For each item, find
-  the test that fails if kv does it wrong. An item without one is a P1.
-- **Locked tests are as the owner locked them.** Compare `tests/acceptance/`
-  with the commit that locked them, not only with `main`: a PR can lock tests
-  and change them later. A change that the owner did not agree to is a P1.
+  the plan, and the parts of the design that the PR touches. For each thing that
+  kv should do, find the test that fails if kv does it wrong. One without a test
+  is a P1. This is about kv, not about rules for people and agents.
+- **Locked tests are as the owner locked them.** Compare each folder in
+  `tests/acceptance/` on its own: one that this PR adds, with the commit that
+  locked it (the PR description names the SHA), and every other one with `main`.
+  A change without the owner's yes in the PR description is a P1.
 
-Two agents can miss the same mistake. So amounts are also checked against
-something that is not our code: `kv verify` compares with the export of Money
-Forward ME, and card rows are compared with the final file of the card company.
+Two agents can miss the same mistake. For some amounts there is a check against
+something that is not our code: `kv verify` compares the transactions up to the
+cutover, and the asset history, with the export of Money Forward ME, and card
+rows are compared with the final file of their payment month, once there is one.
+Nothing like that exists for other amounts.
 
 ## The worst failures
 
@@ -95,8 +105,10 @@ The design is `docs/superpowers/specs/2026-12-19-product-design.md`.
 
 ## Rounds
 
-- Reviews happen in the review chat. The reviewer posts only the approval to
-  GitHub: SHA, result, and what was checked.
+- Reviews happen in the review chat, and the result is what stands there. Only the
+  approval goes to GitHub: SHA, result, and what was checked. The reviewer posts
+  it, or the owner copies it if the reviewer has no access to GitHub. The author
+  never posts it.
 - The author keeps the record in the PR description: one line per finding, with
   the fix or the reason it stays. No copy of the discussion.
 - Both are public: no personal data, no local paths.
