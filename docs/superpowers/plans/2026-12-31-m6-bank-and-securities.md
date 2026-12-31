@@ -34,10 +34,12 @@ The owner decided 2, 3, and 4, the order of the pull requests, and the date of a
 
 1. **The balances check the rows** (§6.6). Between two balances of a bank account, the stored
    rows must add up to the difference. This finds a missing row, a row that is there twice,
-   and a download that was left out. It does not depend on the plugin being right.
+   and most downloads that were left out. It does not depend on the plugin being right.
 2. **A transfer is marked once, with an example** (§6.8): `kv transfer <row>`. kv remembers it
-   for the account and the description, as it does with categories. Rules with patterns, which
-   the design had for this, wait until there is a use for them.
+   for the account and the description, as it does with categories. Because spending can have the
+   same description, kv shows the rows before it marks them, can mark one row alone
+   (`--only`), and lists after every import which rows got the mark. Rules with patterns,
+   which the design had for this, wait until there is a use for them.
 3. **The payment of a card is a transfer only if kv has the files of that card** (§6.8).
    Otherwise the payment is all that kv sees of this spending, and it stays spending.
 4. **Holdings before the history of trades** (§5.5). The value of the account comes only from the
@@ -78,13 +80,15 @@ type Balance struct {
 // internal/store, schema v6:
 //   balance_snapshots: account, date, amount, currency, rows of that day, batch
 //   learned_transfers: account, shop
-func (s *Store) MarkTransfer(row int64, transfer bool) (changed int, err error)
+//   transactions: transfer_by, for a mark that the user set with --only
+func (s *Store) TransferRows(row int64, transfer, only bool) ([]Transaction, error) // what would change
+func (s *Store) MarkTransfer(row int64, transfer, only bool, shown []Transaction) error // fails if it would change others
 func (s *Store) Transfers() ([]LearnedTransfer, error)    // what kv remembers
-func (s *Store) BalanceGaps() ([]BalanceGap, error)       // where rows and balances do not fit
+func (s *Store) CheckBalances() ([]BalanceCheck, error)   // for each account: the checked days, and where rows and balances do not fit
 ```
 
 After an import, kv says "bank: 1 place where the rows do not fit the balances". At a terminal
-it also names the two dates and the difference.
+it also names the two dates and the difference, and which days are checked.
 
 ## Tasks
 
@@ -104,21 +108,33 @@ it also names the two dates and the difference.
   - *Balances check the rows*: all fits; a download left out in between; it is imported
     later (fits again); a row that the bank wrote differently in two downloads (stored
     twice, found); an equal row added with `kv matched add` (found); a row left out of totals
-    (fits); the first balance after the cutover, with and without one from before it.
+    (fits). A file that ends in the middle of a day, and one that starts there: nothing is
+    reported, in both orders. Rows outside the checked days: said to be not checked.
+    Missing rows that add up to zero: not found, and the guide says so.
   - *After ME*: rows before the cutover are skipped, balances are not. Bank, card, and ME
-    files together in the inbox in every order: the same.
+    files together in the inbox in every order: the same. The balances are checked from the
+    cutover on, whether ME has rows on the days before it or not; in an account without ME,
+    from the first balance on.
   - *Transfer*: marks the row and the others with the same account and description, also
-    those that come later; not those of another account, and none from ME. Taken back: they
-    count again. Totals, `kv review`, and spending to check leave them out. A learned category
-    comes back when the mark is taken away. `kv verify` still passes.
+    those that come later; not those of another account, and none from ME. A row of a card is
+    refused. Taken back: they count again.
+  - *Spending with the same description*: both rows are listed before the mark. "No" changes
+    nothing. A row that is imported before the answer: nothing changes. `--only` marks one, also with `--off`; the next import marks none, and the row
+    stays as it is when the others change. The import, and `kv matched add`, list what got the
+    mark from what kv remembers.
+  - *Transfers elsewhere*: totals, `kv review`, and spending to check leave them out. A learned
+    category and one from history go away with the mark and come back without it; one that the
+    user set stays. The same after `kv matched add`. `kv verify` still passes.
   - *Card payment*: one purchase in the card file and its payment in the bank file, marked: the
     purchase counts once.
   - *Without a terminal*: only numbers. `kv transfer` needs a person.
   - *Database from M5*: opens, everything in it stays the same.
 - [ ] **Task 2: Plugin.** `plugins/sonybank`, with test data and golden files.
 - [ ] **Task 3: Balances.** `Balance`, schema v6, one value for each day, the check of the rows.
-- [ ] **Task 4: Transfer mark.** `kv transfer <row>`, `kv transfer <row> --off`, and `kv transfer`
-  alone, which lists what kv remembers.
+- [ ] **Task 4: Transfer mark.** `kv transfer <row>` with `--only` and `--off`, and `kv transfer`
+  alone, which lists what kv remembers. The mark is decided before the category, at import and
+  in `kv matched add`. `updateCategories` now skips rows that have a learned category, so it has
+  to take the category from a row that becomes a transfer.
 - [ ] **Task 5: Setup guide and trial.** What to download, the account ref, which payments to
   mark and which not. The owner tries it in a copy. Agents see only counts.
 - [ ] **Task 6: The format of the holdings file.** `docs/plugins/nomura.md`. Not known yet: the
