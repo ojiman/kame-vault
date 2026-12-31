@@ -61,7 +61,9 @@ Nobody else notices if these are wrong:
 
 - **The description is true and complete.** Compare it with the whole diff. A
   wrong statement, or a high-risk change, a risk, or a decision that is not
-  there, is a P1: the description is the public record of the change.
+  there, is a P1: the description is the public record of the change. If it
+  changes after the approval in more than the owner's answers and the record of
+  the review, the reviewer looks at it again.
 - **The tests prove what the owner approved.** Go through the list of tests in
   the plan, and the parts of the design that the PR touches. For each thing that
   kv should do, find the test that fails if kv does it wrong. One without a test
@@ -70,8 +72,9 @@ Nobody else notices if these are wrong:
   `tests/acceptance/` on its own: every one that is on `main`, with `main`. One
   that this PR adds, with the commit of the reviewer's own approval of the tests,
   from before there was code. Do not take that SHA from the author. If there is
-  no such approval, or a test changed since, review it as new, and name it in the
-  summary as a decision for the owner.
+  no such approval, a test changed since, or nothing shows that the owner agreed
+  to lock that version, review it as new, and name it in the summary as a decision
+  for the owner.
 
 Two agents can miss the same mistake. For some amounts there is a check against
 something that is not our code: `kv verify` compares the transactions up to the
