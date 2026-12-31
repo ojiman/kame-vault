@@ -166,7 +166,7 @@ func TestSpendingWithTheSameText(t *testing.T) {
 		if w.linesAbout(w.asked, sends[0]) != 1 || w.linesAbout(w.asked, sends[1]) != 1 {
 			t.Errorf("want both rows before the answer:\n%s", w.asked)
 		}
-		if why := strings.Fields(strings.TrimPrefix(out, w.asked)); code == 0 || len(why) < 4 {
+		if code == 0 || !strings.Contains(strings.TrimPrefix(out, w.asked), "change") {
 			t.Errorf("exit code %d; kv does not say why it changed nothing:\n%s", code, out)
 		}
 		w.wantTransfers()
@@ -409,19 +409,21 @@ func TestNumberOnThePage(t *testing.T) {
 	site.ServeHTTP(answer, page)
 
 	found := 0
-	number := regexp.MustCompile(`(?s)<td([^>]*) data-field="number"([^>]*)>\s*#?([0-9]+)\s*</td>\s*</tr>$`)
+	last := regexp.MustCompile(`(?s)^.*<td([^>]*)>(.*)</td>\s*</tr>$`)
+	tag := regexp.MustCompile(`<[^>]*>`)
 	for _, row := range regexp.MustCompile(`(?s)<tr[^>]* data-row="([0-9]+)".*?</tr>`).FindAllStringSubmatch(answer.Body.String(), -1) {
-		m := number.FindStringSubmatch(row[0])
-		if m == nil || strings.Contains(m[1]+m[2], "hidden") || strings.Contains(m[1]+m[2], "style") {
+		m := last.FindStringSubmatch(row[0])
+		if m == nil || !strings.Contains(m[1], `data-field="number"`) || strings.Contains(m[1]+m[2], "hidden") || strings.Contains(m[1]+m[2], "style=") {
 			t.Errorf("the last column of row %s does not show its number: %q", row[1], m)
 			continue
 		}
+		number := strings.TrimPrefix(strings.TrimSpace(tag.ReplaceAllString(m[2], "")), "#")
 		// The number has to be the one that kv knows.
 		if !slices.ContainsFunc(w.transactions(), func(tx store.Transaction) bool {
-			return strconv.FormatInt(tx.ID, 10) == m[3] && strings.Contains(row[0], tx.Description) && strings.Contains(row[0], tx.Date.String()) &&
+			return strconv.FormatInt(tx.ID, 10) == number && strings.Contains(row[0], tx.Description) && strings.Contains(row[0], tx.Date.String()) &&
 				strings.Contains(row[0], strings.TrimPrefix(yen(tx.Amount.Minor), "-"))
 		}) {
-			t.Errorf("the number %s belongs to another row", m[3])
+			t.Errorf("the number %q of row %s is not the one that kv knows", number, row[1])
 		}
 		found++
 	}
@@ -435,7 +437,7 @@ func TestNumberOnThePage(t *testing.T) {
 func TestNothingPrivateWithoutATerminal(t *testing.T) {
 	type someone struct {
 		account, name, card, send, shop, next string
-		day                                   string // the days are 1x or 2x
+		day                                   string // the days are 1/1x or 12/2x, so also the year is another one
 		yen                                   int
 	}
 	outputs := func(p someone) (out []string) {
@@ -444,7 +446,7 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 		s["account_refs"].([]object)[0]["account"], s["account_refs"].([]object)[2]["account"] = p.account, p.account
 		w := makeWorld(t, s)
 		m := func(day int, text string, times int) move {
-			return move{"1/" + p.day + string(rune('0'+day)), text, -p.yen * times}
+			return move{p.day + string(rune('0'+day)), text, -p.yen * times}
 		}
 		run := func(want int, args ...string) {
 			t.Helper()
@@ -476,8 +478,8 @@ func TestNothingPrivateWithoutATerminal(t *testing.T) {
 		run(1, "matched", "list")
 		return out
 	}
-	one := outputs(someone{"bank", "Example Bank", "CARD", "SEND", "SHOP", "NEXT", "1", 111})
-	two := outputs(someone{"savings", "My Savings", "PLASTIC", "RENT", "CAFE", "TAX", "2", 23456})
+	one := outputs(someone{"bank", "Example Bank", "CARD", "SEND", "SHOP", "NEXT", "1/1", 111})
+	two := outputs(someone{"savings", "My Savings", "PLASTIC", "RENT", "CAFE", "TAX", "12/2", 23456})
 	for i := range one {
 		if one[i] != two[i] {
 			t.Errorf("the output depends on what is in the files or in kv.json:\n%s\n%s", one[i], two[i])

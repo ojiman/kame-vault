@@ -150,6 +150,7 @@ func TestTheUserCorrects(t *testing.T) {
 				otherRow{Day: "1/10", Text: "FEE", Yen: -500, Account: "bank", InTotals: &no},
 				otherRow{Day: "1/11", Text: "RENT", Yen: -600, Account: "bank", Left: left}))
 			w.wantChecked("after 1/9 up to 1/11", gaps...)
+			w.wantSpending(20 + 600) // and in the totals it does not count
 		}
 	})
 	t.Run("a transfer is marked", func(t *testing.T) {

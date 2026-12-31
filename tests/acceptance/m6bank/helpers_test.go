@@ -9,7 +9,8 @@
 // What the tests expect of the output, besides the numbers and names in it:
 //   - kv shows a row as in kv review: its number first, then its date, amount, description.
 //   - kv transfer <row> asks before it changes something. "y" is a yes; "n", an empty line,
-//     and no answer are a no, and that is not an error.
+//     and no answer are a no, and that is not an error. If other rows came in before the
+//     answer, the message has the word "changed" or "change".
 //   - A line about balances has the word "balance", one about marked rows "transfer". Where rows
 //     do not fit, a person sees one line with the ID of the account, the two days
 //     (2027-01-10), and the difference (-3,000). Without a terminal there is only the number
@@ -338,11 +339,32 @@ func (p *person) Read(b []byte) (int, error) {
 // mustKv is kv for a command that has to work. A question gets a yes.
 func (w *world) mustKv(args ...string) string {
 	w.t.Helper()
+	before := w.transactions()
 	code, output := w.kv("y\n", args...)
 	if code != 0 {
 		w.t.Fatalf("kv %s: exit code %d\n%s", strings.Join(args, " "), code, output)
 	}
+	if args[0] == "transfer" && len(args) > 1 {
+		w.sawAllChanges(before, args)
+	}
 	return output
+}
+
+// sawAllChanges checks that the person saw every row that got the mark or lost it before the
+// question, and no other row. The row that they named can be there in any case.
+func (w *world) sawAllChanges(before []store.Transaction, args []string) {
+	w.t.Helper()
+	marked := map[int64]bool{}
+	for _, tx := range before {
+		marked[tx.ID] = tx.IsTransfer
+	}
+	for _, tx := range w.transactions() {
+		seen, changed := w.linesWith(w.asked, tx), marked[tx.ID] != tx.IsTransfer
+		named := slices.Contains(args, strconv.FormatInt(tx.ID, 10))
+		if changed && seen != 1 || !changed && !named && seen != 0 {
+			w.t.Errorf("kv %s: %s was shown %d times before the question; changed: %t\n%s", strings.Join(args, " "), text(tx), seen, changed, w.asked)
+		}
+	}
 }
 
 func (w *world) transactions() []store.Transaction {
@@ -516,13 +538,16 @@ func (w *world) wantAllChecked(want ...string) {
 
 // linesAbout counts the lines of an output that show this row, with its number, date,
 // amount, and description.
-func (w *world) linesAbout(output, row string) (n int) {
+func (w *world) linesAbout(output, row string) int {
 	w.t.Helper()
-	tx := w.row(row)
+	return w.linesWith(output, w.row(row))
+}
+
+func (w *world) linesWith(output string, tx store.Transaction) (n int) {
 	for line := range strings.SplitSeq(output, "\n") {
 		words := strings.Fields(line)
 		if len(words) > 0 && strings.TrimPrefix(words[0], "#") == strconv.FormatInt(tx.ID, 10) &&
-			slices.Contains(words, tx.Date.String()) && slices.Contains(words, yen(tx.Amount.Minor)) && slices.Contains(words, tx.Description) {
+			slices.Contains(words, tx.Date.String()) && slices.Contains(words, yen(tx.Amount.Minor)) && strings.Contains(strings.Join(words, " "), strings.Join(strings.Fields(tx.Description), " ")) {
 			n++
 		}
 	}

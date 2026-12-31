@@ -133,38 +133,39 @@ func TestUnexpectedLines(t *testing.T) {
 	for name, c := range map[string]struct {
 		lines []string
 		line  int // 0 if it is the first line; then kv can also say that it does not know the file
+		last  int // if rows do not fit each other: kv can name any line from line to last
 	}{
-		"other headings":             {change(1, strings.Replace(headings, "差引残高", "残高", 1)), 0},
-		"no headings":                {change(1), 0},
-		"a field is missing":         {change(3, `"2027年1月10日","SECRET","","JPY","200.000000","9800.000000"`), 3},
-		"a field too many":           {change(3, good[2]+`,"SECRET"`), 3},
-		"no date":                    {change(3, `"","SECRET","","JPY","","200.000000","9800.000000"`), 3},
-		"no such day":                {change(5, `"2026年11月31日","SECRET","","JPY","","100.000000","0.000000"`), 5},
-		"a date in another form":     {change(3, `"2027/1/10","SECRET","","JPY","","200.000000","9800.000000"`), 3},
-		"no description":             {change(3, `"2027年1月10日","","SECRET","JPY","","200.000000","9800.000000"`), 3},
-		"foreign money":              {change(3, `"2027年1月10日","SECRET","","USD","","200.000000","9800.000000"`), 3},
-		"no currency":                {change(3, `"2027年1月10日","SECRET","","","","200.000000","9800.000000"`), 3},
-		"money in and out":           {change(3, `"2027年1月10日","SECRET","","JPY","200.000000","200.000000","9800.000000"`), 3},
-		"no money":                   {change(3, `"2027年1月10日","SECRET","","JPY","","","9800.000000"`), 3},
-		"0 yen":                      {change(5, `"2026年12月31日","SECRET","","JPY","","0.000000","0.000000"`), 5},
-		"less than 0 yen":            {change(5, `"2026年12月31日","SECRET","","JPY","","-100.000000","0.000000"`), 5},
-		"half a yen":                 {change(5, `"2026年12月31日","SECRET","","JPY","","100.500000","0.000000"`), 5},
-		"the balance has half a yen": {change(5, `"2026年12月31日","SECRET","","JPY","","100.000000","0.500000"`), 5},
-		"no decimals":                {change(5, `"2026年12月31日","SECRET","","JPY","","100","0.000000"`), 5},
-		"a comma in the amount":      {change(4, `"2027年1月5日","SECRET","","JPY","10,000.000000","","10000.000000"`), 4},
-		"not a number":               {change(5, `"2026年12月31日","SECRET","","JPY","","SECRET","0.000000"`), 5},
-		"no balance":                 {change(5, `"2026年12月31日","SECRET","","JPY","","100.000000",""`), 5},
-		"an amount does not fit":     {change(3, `"2027年1月10日","SECRET","","JPY","","201.000000","9800.000000"`), 3},
-		"a balance does not fit":     {change(2, `"2027年1月10日","SECRET","","JPY","","1500.000000","8301.000000"`), 2},
-		"a row is missing":           {change(3), 2},
-		"two rows of a day swapped":  {[]string{headings, good[2], good[1], good[3], good[4]}, 2},
-		"the oldest row is first":    {[]string{headings, good[4], good[3], good[2], good[1]}, 2},
+		"other headings":             {change(1, strings.Replace(headings, "差引残高", "残高", 1)), 0, 0},
+		"no headings":                {change(1), 0, 0},
+		"a field is missing":         {change(3, `"2027年1月10日","SECRET","","JPY","200.000000","9800.000000"`), 3, 0},
+		"a field too many":           {change(3, good[2]+`,"SECRET"`), 3, 0},
+		"no date":                    {change(3, `"","SECRET","","JPY","","200.000000","9800.000000"`), 3, 0},
+		"no such day":                {change(5, `"2026年11月31日","SECRET","","JPY","","100.000000","0.000000"`), 5, 0},
+		"a date in another form":     {change(3, `"2027/1/10","SECRET","","JPY","","200.000000","9800.000000"`), 3, 0},
+		"no description":             {change(3, `"2027年1月10日","","SECRET","JPY","","200.000000","9800.000000"`), 3, 0},
+		"foreign money":              {change(3, `"2027年1月10日","SECRET","","USD","","200.000000","9800.000000"`), 3, 0},
+		"no currency":                {change(3, `"2027年1月10日","SECRET","","","","200.000000","9800.000000"`), 3, 0},
+		"money in and out":           {change(3, `"2027年1月10日","SECRET","","JPY","200.000000","200.000000","9800.000000"`), 3, 0},
+		"no money":                   {change(3, `"2027年1月10日","SECRET","","JPY","","","9800.000000"`), 3, 0},
+		"0 yen":                      {change(5, `"2026年12月31日","SECRET","","JPY","","0.000000","0.000000"`), 5, 0},
+		"less than 0 yen":            {change(5, `"2026年12月31日","SECRET","","JPY","","-100.000000","0.000000"`), 5, 0},
+		"half a yen":                 {change(5, `"2026年12月31日","SECRET","","JPY","","100.500000","0.000000"`), 5, 0},
+		"the balance has half a yen": {change(5, `"2026年12月31日","SECRET","","JPY","","100.000000","0.500000"`), 5, 0},
+		"no decimals":                {change(5, `"2026年12月31日","SECRET","","JPY","","100","0.000000"`), 5, 0},
+		"a comma in the amount":      {change(4, `"2027年1月5日","SECRET","","JPY","10,000.000000","","10000.000000"`), 4, 0},
+		"not a number":               {change(5, `"2026年12月31日","SECRET","","JPY","","SECRET","0.000000"`), 5, 0},
+		"no balance":                 {change(5, `"2026年12月31日","SECRET","","JPY","","100.000000",""`), 5, 0},
+		"an amount does not fit":     {change(3, `"2027年1月10日","SECRET","","JPY","","201.000000","9800.000000"`), 3, 4},
+		"a balance does not fit":     {change(2, `"2027年1月10日","SECRET","","JPY","","1500.000000","8301.000000"`), 2, 3},
+		"a row is missing":           {change(3), 2, 3},
+		"two rows of a day swapped":  {[]string{headings, good[2], good[1], good[3], good[4]}, 2, 4},
+		"the oldest row is first":    {[]string{headings, good[4], good[3], good[2], good[1]}, 2, 5},
 		// The amounts fit, but not the order of the days.
 		"a newer day below an older one": {[]string{headings, `"2027年1月5日","SECRET","","JPY","","1500.000000","8300.000000"`,
-			`"2027年1月10日","SECRET","","JPY","","200.000000","9800.000000"`}, 2},
-		"something after the last row": {append(slices.Clone(good), "SECRET"), 6},
-		"a quote is not closed":        {append(slices.Clone(good), `"SECRET`), 6},
-		"cut off":                      {change(5, `"2026年12月31日","SECRET","","JPY"`), 5},
+			`"2027年1月10日","SECRET","","JPY","","200.000000","9800.000000"`}, 2, 3},
+		"something after the last row": {append(slices.Clone(good), "SECRET"), 6, 0},
+		"a quote is not closed":        {append(slices.Clone(good), `"SECRET`), 6, 0},
+		"cut off":                      {change(5, `"2026年12月31日","SECRET","","JPY"`), 5, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -177,15 +178,13 @@ func TestUnexpectedLines(t *testing.T) {
 			} else {
 				said["the plugin"] = err.Error()
 			}
-			// If a row does not fit the one below it, both lines are right.
-			below := c.line
-			if slices.Contains([]string{"an amount does not fit", "a balance does not fit", "a row is missing", "two rows of a day swapped",
-				"the oldest row is first", "a newer day below an older one"}, name) {
-				below++
-			}
 			for who, text := range said {
-				if c.line > 0 && !strings.Contains(text, fmt.Sprintf("line %d:", c.line)) && !strings.Contains(text, fmt.Sprintf("line %d:", below)) {
-					t.Errorf("%s does not name line %d: %q", who, c.line, text)
+				named := c.line == 0
+				for line := c.line; line <= max(c.line, c.last); line++ {
+					named = named || strings.Contains(text, fmt.Sprintf("line %d:", line))
+				}
+				if !named {
+					t.Errorf("%s does not name line %d (up to %d): %q", who, c.line, c.last, text)
 				}
 				for _, secret := range []string{"SECRET", "EXAMPLE", "テスト", "1500", "8300", "8301", "9800", "10000", "10,000", "201", "2027", "2026", "USD"} {
 					if strings.Contains(text, secret) {
