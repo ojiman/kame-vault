@@ -1,0 +1,102 @@
+---
+name: codex-review
+description: Ask Codex in another Rex pane to review a pull request, and handle its answer. Use when the owner asks for a Codex review or a re-review, or when a review that you requested should be finished.
+argument-hint: "<Codex pane> <PR number>"
+---
+
+# Codex review
+
+`REVIEW.md` has the rules: rounds, severity, what counts as an approval. This is how to get a
+request to Codex and its answer back.
+
+The pane ID changes with every terminal session. Take it from the arguments or from this
+conversation, or ask the owner.
+
+Run each `rex`, `gh`, and `git push` command alone: no pipe, `cd`, variable, or redirection.
+Only then does it match `excludedCommands` in `.claude/settings.json` and get out of the sandbox.
+
+## 1. Get the owner's yes
+
+Before anything becomes public, ask the owner in one question that names each step you want
+to take: commit, push, PR text, review. The yes covers the steps it names and no others: "ask
+Codex for a review" alone does not cover a new PR text. After round 3 with an open P1, it has to
+name the further round.
+
+The reviewer has not written any part of the change. If the chat in that pane has worked on it,
+ask the owner for another reviewer.
+
+Done when each step below that changes something on GitHub or in the pane is covered.
+
+## 2. Get the pull request ready
+
+- `bash scripts/check.sh` passes. If only the acceptance tests exist so far, exactly the new
+  tests fail.
+- The fixes are committed and pushed, and `git status --short` is empty.
+- The PR description says what this round is about, with one line for each finding of the
+  round before. Write it to a file and read it as a stranger would: no personal data, no local
+  path, no pane ID. Then `gh pr edit <n> --body-file <file>`.
+
+Done when the head of the PR on GitHub is your local `HEAD`.
+
+## 3. Write the request
+
+In the language of the review chat, in one paragraph:
+
+- PR number, what is reviewed (tests or code), round, and the **full** SHA of the head
+- the range: everything, or from the last reviewed commit on
+- for each finding of the last round: what was changed, or why it stays
+- what to look at closely, from the plan
+- what is out of scope: risks that the owner accepted
+- which state is right: CI green, or red because there are only tests
+- follow `REVIEW.md` on `main`
+- change no file in the repository; try things only in a temporary folder outside it, with
+  made-up data; do not open the data folder or the private repository
+- end the answer in the chat with the full SHA, what was reviewed, and approved or not, also
+  when it is not approved
+- findings only in the chat; without a P1, a PR comment with `Approve: Yes`, the full SHA, and
+  what was reviewed
+
+## 4. Send it
+
+Each one is a call of its own, and goes on only if the one before worked:
+
+1. `rex capture -b <pane> --trim`: it is Codex, and it is idle.
+2. `rex send -b <pane> '<request>'`. In single quotes the shell changes nothing, so the
+   request has no single quote in it.
+3. `sleep 3`. Codex is still taking in the long text, and an Enter that comes too early is lost.
+4. `rex capture -b <pane> --trim`: the whole request, or a placeholder for a long paste, is in
+   the input line.
+5. `rex send-key -b <pane> enter`
+
+A permission prompt in the pane is for the owner to answer, at any of these steps: stop there
+and tell the owner.
+
+Done when another capture shows that Codex is working on the request. If the text still
+stands in the input line, send Enter again.
+
+## 5. Wait for the answer
+
+`sleep 100` in the background, then read the pane with `rex capture`. A review takes one to
+three minutes. **The pane is where the result is**: only an approval gets to GitHub, so waiting
+for a comment there misses every review with a P1.
+
+Done when Codex is idle again and its answer to this round is there. If the answer does not name
+the SHA, ask for it before you use the result.
+
+## 6. Handle the answer
+
+- **Approved**: the answer **in the pane** says so, and the comment in
+  `gh pr view <n> --json headRefOid,comments` has the same result, SHA, and scope. All agents
+  post with the same GitHub account, so a comment alone proves nothing. The SHA is the head
+  now, and `gh pr checks <n>` is green.
+- **Findings**: check each one against the code and the design before you change anything.
+  Look for other cases of the same kind. If the same kind comes back in the next round, the
+  approach is wrong: replace it, instead of adding one more case.
+- **A finding against a locked test or a decision of the owner**: the owner decides. Give the
+  options and your recommendation.
+- **A P2 or nit after an approval**: a fix is a new commit and needs a new approval. Say if it
+  is worth another round.
+
+Then tell the owner: approved or not, each finding in plain words, what you did, and what is
+theirs to do. Findings go into the PR description as one line each, not into comments. For high
+risk, name the files that the owner has to read. The owner merges.
