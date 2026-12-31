@@ -224,7 +224,8 @@ config, never in this repository.
    without any counts or values from the real export, with dummy examples.
 2. `smbc_card` (Sumitomo Mitsui Card), `sony_bank` (Sony Bank), `nomura`
    (Nomura Securities), in this order. **[Decided]** (the owner's own
-   institutions)
+   institutions) `nomura` reads the list of holdings first. The history of trades adds
+   only dividends to it, and comes when a page needs them. **[Decided]**
    For each, the owner downloads a real CSV and runs
    `scripts/csv-shape.py` on it on their own machine. The script prints the
    structure (encoding, field kinds and lengths) and no values. The owner
@@ -263,7 +264,8 @@ The earlier data model stays, with these changes.
 | `account_refs` | `(plugin_id, ref) → account_id` (mirrors the config) |
 | `transactions` | see 6.3 |
 | `learned_categories` | account, normalized description → category (6.8) |
-| `category_rules` | rules that the user writes: priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag |
+| `learned_transfers` | account, normalized description: rows that are transfers (6.8) |
+| `category_rules` | rules that the user writes: priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag. Built when there is a use for them (6.8) |
 | `balance_snapshots` | account, date, native amount, `amount_jpy`, number of the account's rows on that date in the file (6.6) |
 | `holding_lists` | account, date. One complete list, also when it is empty (6.6) |
 | `securities`, `holdings` | holdings: list, security, `tax_wrapper`, quantity (fixed scale integer), cost and value in yen. Cash in the account is a line too |
@@ -502,6 +504,16 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     stored one stays and kv reports it, as in 6.4.
   - This needs days that start at their first row. The oldest day in a file can be cut
     off at the start, so it gives no balance, unless `Coverage` has that day.
+- **The balances check the rows.** **[Builder]** Between two balances of a bank account that
+  follow each other, the amounts of the stored rows after the first date, up to and with the
+  second, must add up to the difference. If not, a row is missing, is there twice, or has a
+  wrong amount. After every import kv counts these places for all accounts, and shows them to
+  a person at a terminal with the two dates and the difference. It changes nothing.
+  - All stored rows count, also those that are left out of totals and transfers.
+  - With a cutover, the check starts at the last balance before `cutover_date`, or at the
+    first one after it if there is none.
+  - It also finds a download that was left out, for files that do not say which days they
+    cover (6.7).
 - **Holdings are always a complete list.** The value of the account is the sum of its
   latest list. A security that is not in that list is sold and counts no more, and an
   empty list means zero. kv never takes the latest value of each security on its own.
@@ -727,6 +739,21 @@ as `ai`.
     if a later ME file or mapping would give the old one back. So after a correction, the
     order of ME files can decide between what the user chose for the shop and what ME
     said. The move imports all ME files first, so this is rare.
+- **Marking transfers.** Money between the user's own accounts is in no total, but a bank
+  file does not say which rows these are. The user shows kv one of them:
+  `kv transfer <row>`. **[Decided]**
+  - kv marks this row and all others with the same account and normalized description, and
+    remembers it for rows that come later. It says how many rows it changed.
+    `kv transfer <row> --off` takes it back for all of them, and `kv transfer` alone lists
+    what kv remembers.
+  - Only rows whose file does not say if they are transfers. Rows from ME stay as they are.
+  - A row without a description can be marked, but kv remembers nothing from it.
+  - kv never marks a row because it looks like a transfer: a wrong guess would hide
+    spending.
+  - **The payment of a card is a transfer only if kv gets the files of that card.** Then the
+    purchases are counted, and the payment would count them twice. Without the files, the
+    payment is all that kv sees, and it has to stay spending. When the files of the card come
+    later, the user marks the payment then. **[Decided]**
 - **Category and transfer are two separate decisions.** Setting a category never
   changes `is_transfer`, and hand-written rules are looked up twice: once for the
   transfer mark, once for the category. So a learned category can never stop a card
@@ -1035,7 +1062,7 @@ V5 (budget vs. actual) is not in the first release.
 
 Only three things: mark a row as checked (and undo it), change a row's category
 (6.8), and leave a row out of totals (and undo it). **[Decided]** Everything
-else, including import and setup, stays in the CLI. If a row is a transfer cannot be
+else, including import and setup, stays in the CLI. The transfer mark cannot be
 changed here, and a transfer cannot be put into totals. Its category can be changed, as
 with `kv categorize`: these are two separate decisions (6.8).
 
@@ -1121,6 +1148,7 @@ kv share show <run>            # approved names of categories and approved items
 kv share answer <run> <file>   # item ID → category answers, stored as ai
 kv review accept               # person only: accept AI answers, optionally as rules
 kv categorize <row> <category>   # hand-set a category by its full name (6.10); learns for later rows (6.8)
+kv transfer [<row> [--off]]    # person only: mark transfers, or list what kv remembers (6.8)
 kv rule add|list|rm ...
 kv fx set <currency> <date> <rate>   # only if no file has the rate (6.2)
 kv export
@@ -1156,6 +1184,8 @@ kv web-key show | reset       # the owner's key for the web (10.3)
 | Card charges before and after they are final | a purchase in both files of a month is stored once, also when the shop is written in full-width letters in one of them; two equal purchases in the files of two months are both stored, in every order, and none is counted; one that is only in the earlier file is counted; one that moved to the next month is stored twice and counted once; a changed amount (both stored, the old one counted); two equal purchases, one of them cancelled (one counted); a counted row that is left out of totals, and one added with `kv matched add`, are not counted; two earlier files and a final one, in every order (same rows, same count); the count is there again after an import for another month; rows that the cutover skips are not counted; a second final file of a month with a changed amount, with one row more, and with one row less (refused, nothing changed, in both orders), and one with the same rows in another order (taken); after the plugin was fixed, `--again` with the file that the list was made from (replaced) and with another file that had the same rows (refused, if its rows differ now); `--again` with a final file that was never imported and has other rows (refused); without a terminal only the number |
 | Currency | JPY, USD with a rate, USD without a rate (left out, counted) |
 | One value for each account and date | two balances on one day, with the file sorted either way (the last one counts); three files of one day with 1, 2, and 3 rows, where the first and the last have the same balance, in every order (same result); the oldest day of a file, with and without `Coverage`; same number of rows and another balance (stored one stays, reported); a security that is sold is gone from the total; everything sold (empty list, zero); an empty list, a full one, and the same empty file again with a later date in its name (zero at the end); a list with only the taxable holdings after the NISA ones are sold; a file with only a part of the holdings refused; an account with balances gets a holding list, and the other way round (refused); the day before the cutover, the cutover day, a bank file with a transaction and a balance from the day before it (the transaction is skipped, the balance counts from the cutover on), ME without a cutover, a cutover without ME asset history, and no ME at all |
+| Balances check the rows | everything fits; a download left out, and imported later; a row stored twice because the bank changed its description; a row added with `kv matched add`; a row left out of totals and a transfer (fit); the start at the cutover, with and without a balance from before it; same result for any import order; without a terminal only the number |
+| Marking transfers | marks the equal rows of the account, stored and imported later; not another account, not another description, no row from ME; taken back, they count again and get their learned category; a row without a description only itself; a purchase in a card file and its payment in the bank file count once |
 | Total assets | a value from before the date is used and its age shown; exactly 14 and 15 days old; a value imported later for a past date changes that date and later ones, not earlier ones; an account without a value (not in the total, counted next to it, its name behind the link); a card, a loan, a closed account, and one opened after the date are not in that number; closed account (zero); card charges are shown and do not change the total |
 | Asset change | 7 days, one month (also from the 31st), one year; account not updated; account with its first value in between (named); one date before the cutover and one after it, with a value for only one account (named, not shown as a plain loss); no data on the earlier date (no change shown); closed account |
 | Spending to check | each reason alone and together; just below and at `check.large_amount`; no FX rate; monthly payment at 10% and just above; first two months of a monthly payment (listed); rows before `check.from`; no `check.from` and no migration refused; same amount in another currency is not "repeated"; two equal rows with different `ExternalID` are "repeated"; transfers; an earlier row that is left out of totals (checked or not) does not make a shop known and is no monthly payment; same result for any import order; a checked row stays checked after another import |
