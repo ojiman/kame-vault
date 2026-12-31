@@ -77,6 +77,9 @@ func TestUndoCategory(t *testing.T) {
 			b := w.owner()
 			before := w.state()
 			for _, category := range []string{"その他", "食費", "未分類"} {
+				if shop == "USER NONE" && category == "未分類" {
+					continue // this changes nothing, so there is nothing to take back
+				}
 				p := b.categorize(id, category)
 				if w.by(id) != "user" {
 					t.Errorf("%s: nothing was changed", category)

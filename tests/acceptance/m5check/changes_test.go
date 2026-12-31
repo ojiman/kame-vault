@@ -360,8 +360,13 @@ func TestBackToTheSameList(t *testing.T) {
 	// change of a category before it.
 	ready := func(target, what string) request {
 		p := b.open(target)
-		if what == "undo" {
-			return b.undoOf(b.done(p.fill(p.form(p.rows()[0], "category"))))
+		if what == "undo" { // to another category that is in the filter too
+			form := p.form(p.rows()[0], "category")
+			category := "食費/外食"
+			if p.fill(form).fields.Get("category") == category {
+				category = "食費/食料品"
+			}
+			return b.undoOf(b.done(p.fill(form, category)))
 		}
 		return p.fill(p.form(p.rows()[0], what))
 	}
@@ -421,8 +426,11 @@ func TestBackToTheSameList(t *testing.T) {
 					if u, err := url.Parse(a.location); err != nil || u.Host != "" || u.Scheme != "" || u.Path != "/transactions" || strings.Contains(a.location, "evil") {
 						t.Errorf("%s with %s = %q leads to %q", what, name, bad, a.location)
 					}
-				} else if a.code < 400 || a.code > 499 {
-					t.Errorf("%s with %s = %q: status %d", what, name, bad, a.code)
+				} else {
+					if a.code < 400 || a.code > 499 {
+						t.Errorf("%s with %s = %q: status %d", what, name, bad, a.code)
+					}
+					w.noData(what+" with a wrong "+name, a)
 				}
 			}
 		}

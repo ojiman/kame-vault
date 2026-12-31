@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -247,8 +246,10 @@ func TestAllPeriods(t *testing.T) {
 	}
 
 	for _, wrong := range []string{"show=x", "show="} {
-		if a := b.get("/transactions?" + wrong); a.code != http.StatusBadRequest || strings.Contains(a.body, "data-row") {
+		a := b.get("/transactions?" + wrong)
+		if a.code != http.StatusBadRequest {
 			t.Errorf("%s: status %d", wrong, a.code)
 		}
+		w.noData(wrong, a)
 	}
 }

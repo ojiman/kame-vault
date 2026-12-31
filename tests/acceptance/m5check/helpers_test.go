@@ -36,6 +36,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -857,10 +858,14 @@ func (b *browser) refused(what string, r request, headers ...string) answer {
 func (w *world) noData(what string, a answer) {
 	w.t.Helper()
 	private := []string{"data-row"}
+	amounts := map[string]bool{}
 	for _, x := range w.all() {
 		private = append(private, x.Description, x.Memo)
-		if n := max(x.Amount.Minor, -x.Amount.Minor); n >= 1000 {
-			private = append(private, itoa(n), fmt.Sprintf("%d,%03d", n/1000, n%1000))
+		n := max(x.Amount.Minor, -x.Amount.Minor)
+		if x.Amount.Currency == "USD" {
+			amounts[fmt.Sprintf("%d.%02d", n/100, n%100)] = true
+		} else {
+			amounts[itoa(n)] = true
 		}
 	}
 	for _, x := range w.config.Accounts {
@@ -875,7 +880,16 @@ func (w *world) noData(what string, a answer) {
 			w.t.Errorf("%s: the answer has %q", what, text)
 		}
 	}
+	// A number of one or two digits can be something else, so it needs a currency.
+	for _, m := range amountInText.FindAllStringSubmatch(html.UnescapeString(a.body)+"\n"+where, -1) {
+		if n := strings.ReplaceAll(m[2], ",", ""); amounts[n] && (len(n) > 2 || m[1] != "" || m[3] != "") {
+			w.t.Errorf("%s: the answer has the amount %q", what, m[0])
+		}
+	}
 }
+
+// amountInText is a number, with its currency if there is one before or after it.
+var amountInText = regexp.MustCompile(`([¥￥$]\s*[-−]?)?([0-9][0-9,]*(?:\.[0-9]+)?)(\s*(?:円|JPY|USD))?`)
 
 // id is the number of the only row with this description.
 func (w *world) id(text string) string {
