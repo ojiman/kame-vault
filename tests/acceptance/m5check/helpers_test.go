@@ -889,7 +889,7 @@ func (w *world) noData(what string, a answer) {
 }
 
 // amountInText is a number, with its currency if there is one before or after it.
-var amountInText = regexp.MustCompile(`([¥￥$]\s*[-−]?)?([0-9][0-9,]*(?:\.[0-9]+)?)(\s*(?:円|JPY|USD))?`)
+var amountInText = regexp.MustCompile(`((?:[¥￥$円]|JPY|USD)\s*[-−+]?\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)(\s*(?:円|JPY|USD))?`)
 
 // id is the number of the only row with this description.
 func (w *world) id(text string) string {
