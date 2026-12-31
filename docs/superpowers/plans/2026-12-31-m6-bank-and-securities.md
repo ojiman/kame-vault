@@ -80,10 +80,13 @@ type Balance struct {
 // internal/store, schema v6:
 //   balance_snapshots: account, date, amount, currency, rows of that day, disputed, batch
 //   learned_transfers: account, shop
-//   transactions: transfer_by, for a mark that the user set with --only
+//   transfer_marks: transaction, who set it (for all rows like it, or with --only)
+//   bank_batches: which files a bank plugin read
+//   All in tables of their own: the locked tests of M4 check that the old ones stay the same.
 func (s *Store) TransferRows(row int64, transfer, only bool) ([]Transaction, error) // what would change
 func (s *Store) MarkTransfer(row int64, transfer, only bool, shown []Transaction) error // fails if it would change others
 func (s *Store) Transfers() ([]LearnedTransfer, error)    // what kv remembers
+func (s *Store) Balances() ([]Balance, error)
 func (s *Store) CheckBalances() ([]BalanceCheck, error)   // for each account: the checked days, and where rows and balances do not fit
 ```
 
@@ -107,8 +110,8 @@ it also names the two dates and the difference, and which days are checked.
     are about bank files.
   - *Balances check the rows*: all fits; a download left out in between; it is imported
     later (fits again); a row that the bank wrote differently in two downloads (stored
-    twice, found); an equal row added with `kv matched add` (found); a row left out of totals
-    (fits). A file that ends in the middle of a day, and one that starts there: nothing is
+    twice, found); an equal row added with `kv matched add` (found); the second one left
+    out of totals (fits again), and a real row left out (fits). A file that ends in the middle of a day, and one that starts there: nothing is
     reported, in both orders. Two files that disagree on the balance of a day: the same. Rows outside the checked days: said to be not checked.
     Missing rows that add up to zero: not found, and the guide says so.
   - *After ME*: rows before the cutover are skipped, balances are not. Bank, card, and ME

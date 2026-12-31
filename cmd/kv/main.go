@@ -16,6 +16,7 @@ func main() {
 		// Both ways: a script can read the output or give the input.
 		Terminal: isatty.IsTerminal(os.Stdin.Fd()) && isatty.IsTerminal(os.Stdout.Fd()),
 		Plugins:  plugins.All(),
+		Stdin:    os.Stdin,
 		Stdout:   os.Stdout,
 		Stderr:   os.Stderr,
 	}))

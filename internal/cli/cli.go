@@ -25,6 +25,7 @@ type Env struct {
 	DataDir        string
 	Terminal       bool // a person is at an interactive terminal
 	Plugins        []pluginkit.Plugin
+	Stdin          io.Reader // the answers of the person; nil = no answer
 	Stdout, Stderr io.Writer
 	Context        context.Context // ends kv serve; nil = Ctrl-C ends it
 }
