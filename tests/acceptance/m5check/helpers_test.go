@@ -858,14 +858,17 @@ func (b *browser) refused(what string, r request, headers ...string) answer {
 func (w *world) noData(what string, a answer) {
 	w.t.Helper()
 	private := []string{"data-row"}
-	amounts := map[string]bool{}
+	var amounts []string
 	for _, x := range w.all() {
 		private = append(private, x.Description, x.Memo)
 		n := max(x.Amount.Minor, -x.Amount.Minor)
 		if x.Amount.Currency == "USD" {
-			amounts[fmt.Sprintf("%d.%02d", n/100, n%100)] = true
+			amounts = append(amounts, fmt.Sprintf("%d.%02d", n/100, n%100))
 		} else {
-			amounts[itoa(n)] = true
+			amounts = append(amounts, itoa(n))
+		}
+		if n >= 1000 && n < 1000000 {
+			amounts = append(amounts, fmt.Sprintf("%d,%03d", n/1000, n%1000))
 		}
 	}
 	for _, x := range w.config.Accounts {
@@ -875,21 +878,22 @@ func (w *world) noData(what string, a answer) {
 	if err != nil {
 		w.t.Errorf("%s: to %q: %v", what, a.location, err)
 	}
+	all := html.UnescapeString(a.body) + "\n" + where
 	for _, text := range private {
-		if text = strings.TrimSpace(text); text != "" && strings.Contains(html.UnescapeString(a.body)+"\n"+where, text) {
+		if text = strings.TrimSpace(text); text != "" && strings.Contains(all, text) {
 			w.t.Errorf("%s: the answer has %q", what, text)
 		}
 	}
-	// A number of one or two digits can be something else, so it needs a currency.
-	for _, m := range amountInText.FindAllStringSubmatch(html.UnescapeString(a.body)+"\n"+where, -1) {
-		if n := strings.ReplaceAll(m[2], ",", ""); amounts[n] && (len(n) > 2 || m[1] != "" || m[3] != "") {
-			w.t.Errorf("%s: the answer has the amount %q", what, m[0])
+	for _, n := range amounts {
+		if len(n) < 3 { // it could be any number on a page
+			w.t.Fatalf("the test needs amounts of three digits or more, not %s", n)
+		}
+		// Whatever is around it, as long as it is not a part of a longer number.
+		if regexp.MustCompile(`(^|[^0-9])` + regexp.QuoteMeta(n) + `($|[^0-9])`).MatchString(all) {
+			w.t.Errorf("%s: the answer has the amount %s", what, n)
 		}
 	}
 }
-
-// amountInText is a number, with its currency if there is one before or after it.
-var amountInText = regexp.MustCompile(`((?:[¥￥$円]|JPY|USD)\s*[-−+]?\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)(\s*(?:円|JPY|USD))?`)
 
 // id is the number of the only row with this description.
 func (w *world) id(text string) string {

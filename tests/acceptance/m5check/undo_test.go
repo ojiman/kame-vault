@@ -10,16 +10,16 @@ import (
 // that the tests change is the one of 12-10.
 func shops(t *testing.T) *world {
 	t.Helper()
-	w := moved(t, settings(), tx{Day: "2026-11-01", Text: "HISTORY", Amount: -1, Category: "食費/外食"},
-		tx{Day: "2026-11-02", Text: "HISTORY TOO", Amount: -1, Category: "食費/外食"})
+	w := moved(t, settings(), tx{Day: "2026-11-01", Text: "HISTORY", Amount: -401, Category: "食費/外食"},
+		tx{Day: "2026-11-02", Text: "HISTORY TOO", Amount: -401, Category: "食費/外食"})
 	var rows []tx
 	for _, shop := range []string{"NOTHING", "SOURCE", "SOURCE TOO", "RULE", "HISTORY", "HISTORY TOO", "USER", "USER NONE", "OTHER"} {
 		category := ""
 		if strings.HasPrefix(shop, "SOURCE") {
 			category = "食費"
 		}
-		rows = append(rows, tx{Day: "2026-12-10", Text: shop, Amount: -10, Category: category},
-			tx{Day: "2026-12-11", Text: shop, Amount: -11}, tx{Day: "2026-12-12", Text: shop, Amount: -12})
+		rows = append(rows, tx{Day: "2026-12-10", Text: shop, Amount: -410, Category: category},
+			tx{Day: "2026-12-11", Text: shop, Amount: -411}, tx{Day: "2026-12-12", Text: shop, Amount: -412})
 	}
 	w.load(rows...)
 	// What the user has set before, and with it a learned category.
@@ -92,7 +92,7 @@ func TestUndoCategory(t *testing.T) {
 			}
 
 			// A later import gets what it would have got without the change.
-			later := tx{Day: "2026-12-20", Text: shop, Amount: -20}
+			later := tx{Day: "2026-12-20", Text: shop, Amount: -420}
 			other := shops(t)
 			for _, x := range []*world{w, other} {
 				x.load(later)
@@ -136,7 +136,7 @@ func TestUndoIsRefused(t *testing.T) {
 			b.mustKv("categorize", id, "その他")
 		},
 		"kv categorize for another shop":       func(b *browser, _ string, _ request) { b.mustKv("categorize", b.on("12-10", "OTHER"), "食費") },
-		"an import with a new row of the shop": func(b *browser, _ string, _ request) { b.load(tx{Day: "2026-12-20", Text: shop, Amount: -20}) },
+		"an import with a new row of the shop": func(b *browser, _ string, _ request) { b.load(tx{Day: "2026-12-20", Text: shop, Amount: -420}) },
 		"the same undo":                        func(b *browser, _ string, undo request) { b.done(undo) },
 		"a new start of kv serve":              func(b *browser, _ string, _ request) { b.site = b.visitor().site },
 	} {
@@ -172,7 +172,7 @@ func TestUndoIsRefused(t *testing.T) {
 // What has nothing to do with the categories of the shop does not end the undo, and stays.
 func TestUndoStillWorks(t *testing.T) {
 	const shop = "NOTHING"
-	file := []tx{{Day: "2026-12-15", Text: "MARKET", Amount: -1}, {Day: "2026-12-10", Text: "MARKET", Amount: -2}}
+	file := []tx{{Day: "2026-12-15", Text: "MARKET", Amount: -401}, {Day: "2026-12-10", Text: "MARKET", Amount: -402}}
 	for name, between := range map[string]func(b *browser, id string){
 		"nothing":                   func(*browser, string) {},
 		"an import for other shops": func(b *browser, _ string) { b.load(file...) },
@@ -190,7 +190,7 @@ func TestUndoStillWorks(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := shops(t)
-			w.write("test-first.csv", `[{"Day": "2026-12-16", "Text": "NOTHING", "Amount": -16}]`)
+			w.write("test-first.csv", `[{"Day": "2026-12-16", "Text": "NOTHING", "Amount": -416}]`)
 			w.loadFile(filepath.Join(w.dir, "test-first.csv"))
 			b := w.owner()
 			id := w.on("12-10", shop)

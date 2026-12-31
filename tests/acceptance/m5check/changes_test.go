@@ -16,7 +16,7 @@ var some = []tx{
 	{Day: "2026-12-13", Text: "TV", Amount: -50000},
 	{Day: "2026-12-12", Text: "CAFE", Amount: -620, Memo: "MEMO OF THE CAFE"},
 	{Day: "2026-12-11", Text: "MOVED", Amount: -7000, Flag: "transfer"},
-	{Day: "2026-03-02", Text: "CAFE", Amount: -1},
+	{Day: "2026-03-02", Text: "CAFE", Amount: -610},
 }
 
 func TestChecked(t *testing.T) {
