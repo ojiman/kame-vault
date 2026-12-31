@@ -42,6 +42,7 @@
   "sandbox": {
     "enabled": true,
     "network": {
+      "allowLocalBinding": true,
       "allowedDomains": [
         "proxy.golang.org",
         "sum.golang.org",
