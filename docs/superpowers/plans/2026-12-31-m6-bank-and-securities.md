@@ -78,7 +78,7 @@ type Balance struct {
 // plugins/sonybank: New(), ID "sony_bank", KindBank, account ref "ordinary"
 
 // internal/store, schema v6:
-//   balance_snapshots: account, date, amount, currency, rows of that day, batch
+//   balance_snapshots: account, date, amount, currency, rows of that day, disputed, batch
 //   learned_transfers: account, shop
 //   transactions: transfer_by, for a mark that the user set with --only
 func (s *Store) TransferRows(row int64, transfer, only bool) ([]Transaction, error) // what would change
@@ -109,22 +109,22 @@ it also names the two dates and the difference, and which days are checked.
     later (fits again); a row that the bank wrote differently in two downloads (stored
     twice, found); an equal row added with `kv matched add` (found); a row left out of totals
     (fits). A file that ends in the middle of a day, and one that starts there: nothing is
-    reported, in both orders. Rows outside the checked days: said to be not checked.
+    reported, in both orders. Two files that disagree on the balance of a day: the same. Rows outside the checked days: said to be not checked.
     Missing rows that add up to zero: not found, and the guide says so.
   - *After ME*: rows before the cutover are skipped, balances are not. Bank, card, and ME
     files together in the inbox in every order: the same. The balances are checked from the
     cutover on, whether ME has rows on the days before it or not; in an account without ME,
     from the first balance on.
   - *Transfer*: marks the row and the others with the same account and description, also
-    those that come later; not those of another account, and none from ME. A row of a card is
-    refused. Taken back: they count again.
+    those that come later; not those of another account, and none from ME. A row
+    of a card file is refused, also if `kv.json` calls its account a bank. Taken back: they count again.
   - *Spending with the same description*: both rows are listed before the mark. "No" changes
     nothing. A row that is imported before the answer: nothing changes. `--only` marks one, also with `--off`; the next import marks none, and the row
     stays as it is when the others change. The import, and `kv matched add`, list what got the
     mark from what kv remembers.
   - *Transfers elsewhere*: totals, `kv review`, and spending to check leave them out. A learned
-    category and one from history go away with the mark and come back without it; one that the
-    user set stays. The same after `kv matched add`. `kv verify` still passes.
+    category and one from history go away with the mark. Without it, the row gets what a new
+    row would get, so the learned one comes before history; one that the user set stays. The same after `kv matched add`. `kv verify` still passes.
   - *Card payment*: one purchase in the card file and its payment in the bank file, marked: the
     purchase counts once.
   - *Without a terminal*: only numbers. `kv transfer` needs a person.
