@@ -11,6 +11,10 @@
 # of the pane is printed. Exit 4 = still working after 10 minutes. Exit 1 = the pane cannot be read.
 set -uo pipefail
 
+# Only programs of the system and Rex itself, so that no other folder can slip one in.
+PATH=/usr/bin:/bin
+rex="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
 pane=${1:-}
 if [ $# -ne 1 ] || ! [[ $pane =~ ^[0-9a-f]+$ ]]; then
   echo "usage: wait-for-codex.sh <pane>" >&2
@@ -21,26 +25,26 @@ every=${WAIT_EVERY:-4}
 finished=0
 other=0
 for _ in $(seq 150); do
-  if ! screen=$(rex capture -b "$pane" --trim --unwrap); then
+  if ! screen=$("$rex" capture -b "$pane" --trim --unwrap); then
     exit 1
   fi
-  # Requests and the input line start with "› ". What Codex did is between the last two, after
-  # the first empty line.
-  answer=$(awk '
+  # Requests and the input line start with "› ". What Codex did is between the last two.
+  turn=$(awk '
     /^› / { start = last; last = NR }
     { line[NR] = $0 }
-    END {
-      for (i = start; i < last && line[i] != ""; i++);
-      for (; i < last; i++) if (line[i] != "") print line[i]
-    }' <<<"$screen")
+    END { for (i = start + 1; i < last; i++) print line[i] }' <<<"$screen")
+  # The answer comes after the line "▸ Worked for 1m 7s".
+  answer=$(awk '/^▸ Worked for / { text = ""; found = 1 } found { text = text $0 "\n" } END { printf "%s", text }' <<<"$turn")
+  input=$(grep '^› ' <<<"$screen" | tail -n 1)
+  footer=$(tail -n 1 <<<"$screen")
 
   # While it works there is a line "• Working (32s • esc to interrupt)", or the last line of the
-  # screen says so. "▸ Worked for 1m 7s" comes with the answer. A permission prompt takes the
-  # place of the input line, so without the usual last line, "answer" is the one before.
-  if grep -Eq '^• .*\([0-9hms ]+ • esc to interrupt\)' <<<"$answer" ||
-    tail -n 1 <<<"$screen" | grep -q '· esc to interrupt'; then
+  # screen says so. It has finished only if the input line is empty too: a request that still
+  # stands there was not sent, and a permission prompt takes its place. In both cases "answer"
+  # is the one before.
+  if grep -Eq '^• .*\([0-9hms ]+ • esc to interrupt\)' <<<"$turn" || [[ $footer == *"· esc to interrupt"* ]]; then
     finished=0 other=0
-  elif tail -n 1 <<<"$screen" | grep -q '? for shortcuts' && grep -q '^▸ Worked for ' <<<"$answer"; then
+  elif [[ $input == "› Ask Codex to do anything"* && $footer == *"? for shortcuts"* && -n $answer ]]; then
     finished=$((finished + 1)) other=0
   else
     finished=0 other=$((other + 1))
