@@ -57,7 +57,7 @@ type ImportResult struct {
 // lines and account refs, but no amounts or descriptions.
 type Refusal struct {
 	Reason string
-	Public string // the same without account refs, if Reason has some
+	Public string // the same without account refs and days, if Reason has some
 }
 
 func (r Refusal) Error() string { return r.Reason }

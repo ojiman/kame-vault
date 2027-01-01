@@ -55,7 +55,7 @@ type FileReport struct {
 	DifferentLines []int               // the lines of the Different rows, each line once
 	Warnings       []string
 	Reason         string // why the file was refused; it can name accounts
-	PublicReason   string // the same without account names
+	PublicReason   string // the same without account names and days
 
 	// Gaps are days after the cutover that no file covers, for the ME accounts in
 	// this file. They are there with every import until all days are covered.

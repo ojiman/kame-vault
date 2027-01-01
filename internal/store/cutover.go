@@ -157,7 +157,7 @@ func (s *Store) applyCutover(tx *sql.Tx, f ImportFile, rows []row) ([]row, *Cuto
 	if file.Result != nil && tooEarly(file.Time, c.Date) || fromME && *period == c.Label && tooEarly(f.Time, c.Date) {
 		return nil, nil, Refusal{
 			Reason: fmt.Sprintf(exportedTooEarly, file.Name, c.Date),
-			Public: fmt.Sprintf(exportedTooEarly, "the ME file of the cutover period", c.Date),
+			Public: fmt.Sprintf(exportedTooEarly, "the ME file of the cutover period", "the cutover date"),
 		}
 	}
 	if fromME {
@@ -216,7 +216,8 @@ func inMEPeriod(m config.Migration, c *Cutover, p pluginkit.Period, d pluginkit.
 	return got == p, nil
 }
 
-const exportedTooEarly = "%s is from before %s, so its last days are missing: export it from ME again and put it in the inbox"
+// The name of the file and the cutover date.
+const exportedTooEarly = "%s is from before %v, so its last days are missing: export it from ME again and put it in the inbox"
 
 // tooEarly reports whether a file is older than the first day of the new sources.
 // Dates in ME are Japanese dates.

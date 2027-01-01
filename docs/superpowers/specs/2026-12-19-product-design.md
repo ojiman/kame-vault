@@ -434,8 +434,9 @@ Only one kv works in the inbox at a time; another one waits.
 
 **What a report may say.** File names, account refs, lines, and counts. What a plugin
 writes (an error, a remark) can have contents of the file, so kv shows it only to a
-person at a terminal. Otherwise it says only which line it is. The same for days and amounts
-from a file or the database. **[Builder]**
+person at a terminal. Otherwise it says only which line it is. The same for days and amounts,
+also the cutover date. A month may be there, because the names of the files have it.
+**[Builder]**
 
 **Settings and running programs.** A kv that is still running with an older `kv.json`
 than the one taken over last stores nothing and says so. When kv takes over
