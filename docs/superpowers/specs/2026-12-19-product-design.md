@@ -434,7 +434,8 @@ Only one kv works in the inbox at a time; another one waits.
 
 **What a report may say.** File names, account refs, lines, and counts. What a plugin
 writes (an error, a remark) can have contents of the file, so kv shows it only to a
-person at a terminal. Otherwise it says only which line it is. **[Builder]**
+person at a terminal. Otherwise it says only which line it is. The same for days and amounts
+from a file or the database. **[Builder]**
 
 **Settings and running programs.** A kv that is still running with an older `kv.json`
 than the one taken over last stores nothing and says so. When kv takes over
@@ -529,7 +530,8 @@ CSV) are avoided by the migration cutover (section 6.7), not by matching.
     day the rows are checked. Rows up to and on the day of the first usable balance, and after
     the last one, are not.
   - It also finds most downloads that were left out, for files that do not say which days they
-    cover (6.7). It cannot see missing rows that add up to zero.
+    cover (6.7). It cannot see missing rows that add up to zero, or that the rows the user
+    left out of totals hide, because they have the same amount with the other sign.
 - **Holdings are always a complete list.** The value of the account is the sum of its
   latest list. A security that is not in that list is sold and counts no more, and an
   empty list means zero. kv never takes the latest value of each security on its own.

@@ -18,6 +18,8 @@ func TestParse(t *testing.T) {
 		{"as it is", "", "", ""},
 		{"more than an account can have", "1234", "9999999999999999999", "line 2"},
 		{"sums of such amounts would be too large", "1234", "1000000000001", "line 2"},
+		{"a wide comma", "1234", "1，234", "line 2"},
+		{"wide digits", "1234", "１２３４", "line 2"},
 		{"only a wide space as the description", "EXAMPLE", "　", "line 2"},
 		{"the account is overdrawn", `"1234.000000","","1234.000000"`, `"","1234.000000","-1234.000000"`, ""},
 	} {

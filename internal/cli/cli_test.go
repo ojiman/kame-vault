@@ -42,7 +42,7 @@ func TestReportWithoutAPerson(t *testing.T) {
 	}
 }
 
-// The ID of an account is for the user only. The missing days are for everybody.
+// The ID of an account and the days are for the user only.
 func TestReportOfGaps(t *testing.T) {
 	day := pluginkit.Date{Year: 2026, Month: 11, Day: 25}
 	r := importer.FileReport{File: "card.csv", Status: importer.Imported, Unchecked: []string{"my_card"},
@@ -50,7 +50,8 @@ func TestReportOfGaps(t *testing.T) {
 	for _, person := range []bool{true, false} {
 		var out bytes.Buffer
 		printReport(&out, r, false, person)
-		if !strings.Contains(out.String(), "2026-11-25 to 2026-11-27") || !strings.Contains(out.String(), "do not say which days") ||
+		if !strings.Contains(out.String(), "MISSING DAYS") || !strings.Contains(out.String(), "do not say which days") ||
+			strings.Contains(out.String(), "2026-11-25 to 2026-11-27") != person || strings.Contains(out.String(), "2026") != person ||
 			strings.Contains(out.String(), "my_card") != person {
 			t.Errorf("person %t: %s", person, out.String())
 		}

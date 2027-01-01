@@ -115,13 +115,14 @@ func markLearned(tx *sql.Tx, batch int64, line int) error {
 
 // LearnedTransfer is what kv remembers about transfers: rows like this one.
 type LearnedTransfer struct {
-	Newest Transaction
-	Rows   int // how many of them have the mark
+	Newest Transaction // with or without the mark
+	Rows   int         // how many of them have the mark
 }
 
-// Transfers returns what kv remembers, by account and description.
+// Transfers returns what kv remembers, by account and description. It is there as long as
+// later rows get the mark, also if no row has it now.
 func (s *Store) Transfers() ([]LearnedTransfer, error) {
-	txs, err := transactions(s.db, "WHERE "+byRule)
+	txs, err := transactions(s.db, "WHERE (account_id, shop) IN (SELECT account_id, shop FROM learned_transfers) AND "+ofBank)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +139,9 @@ func (s *Store) Transfers() ([]LearnedTransfer, error) {
 		if out[i].Newest.Date.Before(t.Date) {
 			out[i].Newest = t
 		}
-		out[i].Rows++
+		if t.IsTransfer {
+			out[i].Rows++
+		}
 	}
 	return out, nil
 }

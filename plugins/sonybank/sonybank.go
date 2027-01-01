@@ -156,7 +156,7 @@ func transaction(f []string) (t pluginkit.Transaction, balance int64, err error)
 // yen reads an amount with six decimals that are all zero.
 func yen(s string) (int64, error) {
 	whole, ok := strings.CutSuffix(s, ".000000")
-	if !ok || strings.Contains(whole, ",") {
+	if !ok || strings.Trim(whole, "-0123456789") != "" { // ParseYen takes commas and wide digits too
 		return 0, errors.New("not an amount in whole yen with six decimals")
 	}
 	n, err := pluginkit.ParseYen(whole)

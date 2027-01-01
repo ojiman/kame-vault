@@ -283,7 +283,9 @@ they do not fit:
 - **An amount is missing:** most often a file was left out. Download these days again.
 - **A row is there twice,** for example because the bank changed its description: leave one
   of them out of totals on the page (section 7). Then the message ends.
-- kv cannot see missing rows that add up to zero, and no rows after the last balance.
+- **Where nothing is said, something can still be missing:** rows that add up to zero, rows
+  after the last balance, and an amount that is the same as that of a row you left out of
+  totals in these days, with the other sign.
 
 ### Transfers between your accounts
 
@@ -303,7 +305,8 @@ yes they are in no total, and the same rows of later files are not either.
 - **The payment of a card** is a transfer only if kv gets the files of that card. Then the
   purchases are counted already. For any other card, leave the payment as it is: it is all
   that kv sees of your spending.
-- `kv transfer 123 --off` takes the mark back, and `kv transfer` shows what kv remembers.
+- `kv transfer 123 --off` takes the mark back, and `kv transfer` shows what kv remembers
+  for later rows.
 
 ## 7. Look at your transactions
 

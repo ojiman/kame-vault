@@ -347,7 +347,7 @@ func transfer(args []string, env Env) error {
 		}
 	}
 	if *off {
-		fmt.Fprintf(env.Stdout, "%d rows will count in totals again. ", len(shown))
+		fmt.Fprintf(env.Stdout, "%d rows will not be transfers any more. ", len(shown))
 	} else {
 		fmt.Fprintf(env.Stdout, "%d rows will be transfers, so they are in no total. ", len(shown))
 	}
@@ -384,7 +384,7 @@ func transfers(env Env) error {
 		fmt.Fprintln(env.Stdout, "kv remembers no transfers.")
 	}
 	for _, l := range list {
-		if err := printRow(env.Stdout, l.Newest, fmt.Sprintf("  (%d rows)", l.Rows)); err != nil {
+		if err := printRow(env.Stdout, l.Newest, fmt.Sprintf("  (%d rows marked)", l.Rows)); err != nil {
 			return err
 		}
 	}
@@ -463,7 +463,11 @@ func printReport(w io.Writer, r importer.FileReport, dryRun, person bool) {
 		return "one account" // its ID is not for an AI
 	}
 	for _, g := range r.Gaps {
-		line("MISSING DAYS: %s has no file for %s to %s; download it and import it", account(g.Account), g.Days.From, g.Days.To)
+		if person {
+			line("MISSING DAYS: %s has no file for %s to %s; download it and import it", account(g.Account), g.Days.From, g.Days.To)
+		} else {
+			line("MISSING DAYS: %s has days that no file has; an import at a terminal says which", account(g.Account))
+		}
 	}
 	for _, id := range r.Unchecked {
 		line("note: the files of %s do not say which days they cover, so kv cannot see if a later file is missing", account(id))
