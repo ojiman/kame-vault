@@ -223,17 +223,19 @@ your real data too.
 
 ## 6. After the move
 
-From the cutover on, purchases come from the files of your bank and card. kv has a plugin
-for one card company so far:
+From the cutover on, purchases come from the files of your bank and card. kv has plugins
+for one card company and one bank so far:
 
 | Plugin | Files | `ref` |
 |---|---|---|
 | `smbc_card` | 三井住友カード: the CSV files of Vpass, one for each payment month ([format](plugins/smbc_card.md)) | `vpass` |
+| `sony_bank` | ソニー銀行: the CSV file of the ordinary account in yen, `FutsuRireki.csv` ([format](plugins/sony_bank.md)). Not time deposits or foreign money yet | `ordinary` |
 
-Add an account ref for it, to the **same** account as in ME:
+Add an account ref for each, to the **same** account as in ME:
 
 ```json
-{"plugin": "smbc_card", "ref": "vpass", "account": "card"}
+{"plugin": "smbc_card", "ref": "vpass", "account": "card"},
+{"plugin": "sony_bank", "ref": "ordinary", "account": "bank"}
 ```
 
 All cards of one Vpass login are one account, because the files cannot tell them apart. If
@@ -244,7 +246,8 @@ hand is not in the files, so do that again too: `kv migrate confirm`, `kv catego
 `kv matched add`.
 
 **The first time**, import the file of every payment month that has a purchase on or after
-the cutover date. Rows before that date are skipped, because they should come from ME
+the cutover date, and a bank file that starts a few days before that date. Rows before that
+date are skipped, because they should come from ME
 (section 2 says which ones can be missing there). If days are
 missing between ME and your first file, every import says so until you import a file that
 has them.
@@ -254,8 +257,9 @@ has them.
 1. Download the payment months that are not final yet, and each month once more when it is
    final. Keep the names (`202701.csv`, also `202701 (1).csv`): the payment month is only
    there.
-2. Put them in the inbox, and run `kv import --inbox`. The order does not matter, and a
-   purchase that is in more than one file of a month is stored once.
+2. Download the bank file so that it starts a few days before the end of the last one.
+3. Put them in the inbox, and run `kv import --inbox`. The order does not matter, and a
+   row that is in more than one file is stored once.
 
 When the file of a month is final, kv compares it with what it stored before:
 
@@ -264,6 +268,45 @@ When the file of a month is final, kv compares it with what it stored before:
 | … stored card rows are not in the final file | They were cancelled, they moved to another payment month, or their amount changed. In the last two cases the purchase is now stored twice. kv lists them and removes nothing. Look at them on the page (section 7, 「確定明細にない」), and leave out of totals what is wrong there. kv repeats this with every import until none is left |
 | kv already has a final file for …, and its rows are not the same | A payment month has one final list. Download the file again, and look if it is for the right month |
 | line …: … | The file has something that the plugin does not know, for example a refund or instalments. Nothing of the file is stored. Please open an issue, without anything from the file |
+
+### The balances of the bank
+
+A bank file says what the account had after each row. So kv can check if rows are missing,
+or are there twice. After each import it says up to which day it has checked them, and where
+they do not fit:
+
+```
+1 places where the stored bank rows do not fit the balances: a row is missing, there twice, or wrong
+  [bank] after 2027-01-10 up to 2027-01-24: -300 JPY is not in the rows
+```
+
+- **An amount is missing:** most often a file was left out. Download these days again.
+- **A row is there twice,** for example because the bank changed its description: leave one
+  of them out of totals on the page (section 7). Then the message ends.
+- **Where nothing is said, something can still be missing:** rows that add up to zero, rows
+  after the last balance, and an amount that is the same as that of a row you left out of
+  totals in these days, with the other sign.
+
+### Transfers between your accounts
+
+Money that you send to another account of your own is no spending, but a bank file does not
+say so. Show kv one such row, with its number from the page or from `kv review`:
+
+```
+kv transfer 123
+```
+
+kv lists this row and all others of the account with the same description, and asks. After a
+yes they are in no total, and the same rows of later files are not either.
+
+- **Look at the list, here and after each import.** If a payment to somebody else has the same
+  description, it would disappear from your spending. Then use `kv transfer 123 --only`, for
+  each transfer. Taking the mark from one payment is not enough: kv still marks the next one.
+- **The payment of a card** is a transfer only if kv gets the files of that card. Then the
+  purchases are counted already. For any other card, leave the payment as it is: it is all
+  that kv sees of your spending.
+- `kv transfer 123 --off` takes the mark back, and `kv transfer` shows what kv remembers
+  for later rows.
 
 ## 7. Look at your transactions
 
@@ -297,6 +340,7 @@ You stay logged in for 90 days, also after a new start of kv. Ctrl-C ends `kv se
 - **Category.** A new choice also fills the other rows of the same shop that have none, and
   kv remembers it for later imports. The page says how many it filled, and can take the last
   change back, until there is another change, a new row of the shop, or a new start of kv.
+- **番号** is the number of the row for commands like `kv transfer`.
 - **計算対象.** A row that you leave out is in no total. That is for cancelled purchases,
   and for card rows that the final file does not have (**確定明細にない**).
 

@@ -204,7 +204,7 @@ func updateCategories(tx *sql.Tx, c config.Categories, where string, args ...any
 	}
 
 	for _, r := range rows {
-		if r.by == "user" || r.by == "rule" {
+		if r.by == "user" || r.by == "rule" && !r.transfer { // a transfer keeps no learned category
 			continue
 		}
 		source, chosen, past := c.Sources[r.plugin][r.source], learned[r.shop], history[r.shop]

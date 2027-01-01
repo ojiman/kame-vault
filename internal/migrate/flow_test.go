@@ -174,7 +174,8 @@ func TestEarlyCopyAfterTheConfirmation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range []string{october, path} {
-		if r := load(t, s, p); r.Status != importer.Refused || !strings.Contains(r.Reason, "is from before") {
+		if r := load(t, s, p); r.Status != importer.Refused || !strings.Contains(r.Reason, "is from before 20") ||
+			!strings.Contains(r.PublicReason, "is from before the cutover date") || strings.Contains(r.PublicReason, "20") {
 			t.Errorf("%s: %+v", filepath.Base(p), r)
 		}
 	}

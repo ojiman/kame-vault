@@ -117,6 +117,16 @@ type AssetClassTotal struct {
 	AmountJPY int64
 }
 
+// Balance is what a bank account had after the last row of a day in the file. The day
+// has to start at its first row (design §6.6).
+type Balance struct {
+	Line       int // of the row that the balance is from
+	AccountRef string
+	Date       Date
+	Amount     Money
+	Rows       int // how many rows the account has on that day in this file
+}
+
 // Warning is something the plugin noticed but could still read.
 type Warning struct {
 	Line    int
@@ -133,9 +143,10 @@ type Statement struct {
 }
 
 // Result is everything a plugin read from one file.
-// Balances and Holdings (design §5.2) are added when a plugin needs them.
+// Holdings (design §5.2) are added when a plugin needs them.
 type Result struct {
 	Transactions []Transaction
+	Balances     []Balance // banks: at most one for each account and day
 	Assets       []AssetClassTotal
 	SourcePeriod *Period
 	Coverage     *DateRange

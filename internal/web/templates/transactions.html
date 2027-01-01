@@ -43,7 +43,7 @@
 {{else}}円に換算できない明細 <span data-total="no-yen">0件</span>{{end}}</span>
 </p>
 {{if .Rows}}<table>
-<thead><tr><th>計算対象</th><th>日付</th><th>内容</th><th class="n">金額</th><th>口座</th><th>カテゴリ</th><th>確認</th></tr></thead>
+<thead><tr><th>計算対象</th><th>日付</th><th>内容</th><th class="n">金額</th><th>口座</th><th>カテゴリ</th><th>確認</th><th class="n">番号</th></tr></thead>
 <tbody>
 {{range .Rows}}{{$row := .}}<tr data-row="{{.ID}}" class="{{.Totals}}">
 <td class="in"><span data-field="totals" data-value="{{.Totals}}">{{if eq .Totals "yes"}}<span title="合計に入っています">✓</span>{{else if eq .Totals "no"}}対象外{{else}}振替{{end}}</span>
@@ -56,6 +56,7 @@
 <td class="account" data-field="account">{{.Account}}</td>
 <td class="category" data-field="category"><form method="post" action="/transactions/{{.ID}}/category">{{template "place" $.Place}}<select name="category" aria-label="この明細のカテゴリ" required>{{if not .Category}}<option value="" selected="">-</option>{{end}}{{range $.Tree}}<option value="{{.Value}}"{{if eq .Value $row.Category}} selected=""{{end}}>{{.Text}}</option>{{end}}</select> <button class="plain">変更</button></form></td>
 <td class="check">{{if or .Reasons .Checked}}<form method="post" action="/transactions/{{.ID}}/checked"{{if .Reasons}} data-field="checked" data-value="{{if .Checked}}yes{{else}}no{{end}}"{{end}}>{{template "place" $.Place}}<input type="hidden" name="to" value="{{if .Checked}}no{{else}}yes{{end}}">{{if .Checked}}<button class="plain">確認済み(戻す)</button>{{else}}<button>確認済みにする</button>{{end}}</form>{{end}}</td>
+<td class="n" data-field="number">{{.ID}}</td>
 </tr>
 {{end}}</tbody>
 </table>

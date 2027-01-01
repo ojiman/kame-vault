@@ -80,10 +80,13 @@ type Balance struct {
 // internal/store, schema v6:
 //   balance_snapshots: account, date, amount, currency, rows of that day, disputed, batch
 //   learned_transfers: account, shop
-//   transactions: transfer_by, for a mark that the user set with --only
+//   transfer_marks: transaction, who set it (for all rows like it, or with --only)
+//   bank_batches: which files a bank plugin read
+//   All in tables of their own: the locked tests of M4 check that the old ones stay the same.
 func (s *Store) TransferRows(row int64, transfer, only bool) ([]Transaction, error) // what would change
 func (s *Store) MarkTransfer(row int64, transfer, only bool, shown []Transaction) error // fails if it would change others
 func (s *Store) Transfers() ([]LearnedTransfer, error)    // what kv remembers
+func (s *Store) Balances() ([]Balance, error)
 func (s *Store) CheckBalances() ([]BalanceCheck, error)   // for each account: the checked days, and where rows and balances do not fit
 ```
 
@@ -92,7 +95,7 @@ it also names the two dates and the difference, and which days are checked.
 
 ## Tasks
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m6bank/`. The owner sees them as
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m6bank/`. The owner sees them as
   a list of examples, then locks them. One line each:
   - *File*: a made-up file gives the right rows: date with one and two digits, money in and
     out, memo. Only a heading line is fine.
@@ -107,8 +110,8 @@ it also names the two dates and the difference, and which days are checked.
     are about bank files.
   - *Balances check the rows*: all fits; a download left out in between; it is imported
     later (fits again); a row that the bank wrote differently in two downloads (stored
-    twice, found); an equal row added with `kv matched add` (found); a row left out of totals
-    (fits). A file that ends in the middle of a day, and one that starts there: nothing is
+    twice, found); an equal row added with `kv matched add` (found); the second one left
+    out of totals (fits again), and a real row left out (fits). A file that ends in the middle of a day, and one that starts there: nothing is
     reported, in both orders. Two files that disagree on the balance of a day: the same. Rows outside the checked days: said to be not checked.
     Missing rows that add up to zero: not found, and the guide says so.
   - *After ME*: rows before the cutover are skipped, balances are not. Bank, card, and ME
@@ -129,9 +132,9 @@ it also names the two dates and the difference, and which days are checked.
     purchase counts once.
   - *Without a terminal*: only numbers. `kv transfer` needs a person.
   - *Database from M5*: opens, everything in it stays the same.
-- [ ] **Task 2: Plugin.** `plugins/sonybank`, with test data and golden files.
-- [ ] **Task 3: Balances.** `Balance`, schema v6, one value for each day, the check of the rows.
-- [ ] **Task 4: Transfer mark.** `kv transfer <row>` with `--only` and `--off`, and `kv transfer`
+- [x] **Task 2: Plugin.** `plugins/sonybank`, with test data and golden files.
+- [x] **Task 3: Balances.** `Balance`, schema v6, one value for each day, the check of the rows.
+- [x] **Task 4: Transfer mark.** `kv transfer <row>` with `--only` and `--off`, and `kv transfer`
   alone, which lists what kv remembers. The mark is decided before the category, at import and
   in `kv matched add`. `updateCategories` now skips rows that have a learned category, so it has
   to take the category from a row that becomes a transfer.
