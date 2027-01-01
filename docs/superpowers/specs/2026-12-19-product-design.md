@@ -264,7 +264,9 @@ The earlier data model stays, with these changes.
 | `account_refs` | `(plugin_id, ref) → account_id` (mirrors the config) |
 | `transactions` | see 6.3 |
 | `learned_categories` | account, normalized description → category (6.8) |
-| `learned_transfers` | account, normalized description: rows that are transfers (6.8). What the user set for one row is kept with the row |
+| `learned_transfers` | account, normalized description: rows that are transfers (6.8) |
+| `transfer_marks` | rows whose transfer mark is not from the file: by what kv remembers, or by the user for this row alone (6.8) |
+| `bank_batches` | the files that a bank plugin read. Only their rows can be marked (6.8) |
 | `category_rules` | rules that the user writes: priority, optional account, match type (`exact`, `prefix`, `contains`, `regex`), pattern, optional amount range, category, optional transfer flag. Built when there is a use for them (6.8) |
 | `balance_snapshots` | account, date, native amount, `amount_jpy`, number of the account's rows on that date in the file, and if another file disagrees (6.6) |
 | `holding_lists` | account, date. One complete list, also when it is empty (6.6) |

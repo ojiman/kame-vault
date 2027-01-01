@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -44,6 +45,11 @@ const usage = `kv keeps household accounts on your own computer.
         show what has no category yet, one line for each shop
   kv categorize <row> <category>
         set the category of a row, for example 食費/外食, or none
+  kv transfer <row> [--only] [--off]
+        mark a bank row and all others like it as transfers between your accounts;
+        --only: this row alone, --off: take the mark back
+  kv transfer
+        show which rows kv marks as transfers
   kv serve [--addr 127.0.0.1:8080]
         show your transactions in the browser of this computer, until Ctrl-C
   kv web-key show
@@ -108,6 +114,8 @@ func run(args []string, env Env) error {
 		return review(len(args) == 2, env)
 	case args[0] == "categorize" && len(args) == 3:
 		return categorize(args[1], args[2], env)
+	case args[0] == "transfer":
+		return transfer(args[1:], env)
 	case command == "migrate confirm" && len(args) == 2:
 		return migrateConfirm(env)
 	case command == "verify mf_me" && len(args) == 3:
@@ -201,10 +209,16 @@ func runImport(args []string, env Env) error {
 	refused := false
 	for _, r := range reports {
 		printReport(env.Stdout, r, o.DryRun, env.Terminal)
+		if err := printTransfers(env.Stdout, r.Transfers, env.Terminal && !o.DryRun); err != nil {
+			return err
+		}
 		refused = refused || r.Status == importer.Refused
 	}
 	if err == nil && !o.DryRun {
 		if err = printNotInFinal(env.Stdout, s, env.Terminal); err == nil {
+			err = printBalances(env.Stdout, s, env.Terminal)
+		}
+		if err == nil {
 			err = printUncategorized(env.Stdout, s)
 		}
 	}
@@ -238,6 +252,143 @@ func printNotInFinal(w io.Writer, s *store.Store, person bool) error {
 		txs = txs[n:]
 	}
 	return err
+}
+
+// printBalances says where the stored rows do not fit the balances of the bank (design
+// §6.6). Only a person sees the accounts, the days, and the difference.
+func printBalances(w io.Writer, s *store.Store, person bool) error {
+	checks, err := s.CheckBalances()
+	if err != nil {
+		return err
+	}
+	places := 0
+	for _, c := range checks {
+		places += len(c.Gaps)
+	}
+	if places > 0 {
+		fmt.Fprintf(w, "%d places where the stored bank rows do not fit the balances: a row is missing, there twice, or wrong\n", places)
+	}
+	if !person {
+		return nil
+	}
+	for _, c := range checks {
+		for _, g := range c.Gaps {
+			amount, err := money.Format(g.Difference)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(w, "  [%s] after %s up to %s: %s is not in the rows\n", clean(c.Account), g.After, g.To, amount)
+		}
+		if c.To == (pluginkit.Date{}) {
+			fmt.Fprintf(w, "  [%s] no rows are checked against the balances yet\n", clean(c.Account))
+		} else {
+			fmt.Fprintf(w, "  [%s] rows checked against the balances: after %s up to %s\n", clean(c.Account), c.After, c.To)
+		}
+	}
+	return nil
+}
+
+// printTransfers says which new rows kv marked, because it remembers them.
+func printTransfers(w io.Writer, rows []store.Transaction, person bool) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	fmt.Fprintf(w, "  %d marked as transfers, so they are in no total\n", len(rows))
+	for _, t := range rows {
+		if person {
+			if err := printRow(w, t, ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func transfer(args []string, env Env) error {
+	flags := flag.NewFlagSet("transfer", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	only, off := flags.Bool("only", false, ""), flags.Bool("off", false, "")
+	var rows []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			return errUsage{err}
+		}
+		if flags.NArg() == 0 {
+			break
+		}
+		rows = append(rows, flags.Arg(0))
+		args = flags.Args()[1:]
+	}
+	if len(rows) > 1 || len(rows) == 0 && (*only || *off) {
+		return errUsage{errors.New("kv transfer takes one row")}
+	}
+	if err := needsPerson(env); err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return transfers(env)
+	}
+	id, err := strconv.ParseInt(rows[0], 10, 64)
+	if err != nil {
+		return errUsage{errors.New("the row is a number from kv review or from the page")}
+	}
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	shown, err := s.TransferRows(id, !*off, *only)
+	if err != nil {
+		return err
+	}
+	for _, t := range shown {
+		if err := printRow(env.Stdout, t, ""); err != nil {
+			return err
+		}
+	}
+	if *off {
+		fmt.Fprintf(env.Stdout, "%d rows will count in totals again. ", len(shown))
+	} else {
+		fmt.Fprintf(env.Stdout, "%d rows will be transfers, so they are in no total. ", len(shown))
+	}
+	if !*only {
+		fmt.Fprint(env.Stdout, "Later rows like these too. ")
+	}
+	fmt.Fprint(env.Stdout, "Is that right? [y/N] ")
+	answer := ""
+	if env.Stdin != nil {
+		answer, _ = bufio.NewReader(env.Stdin).ReadString('\n') // no answer is a no
+	}
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		fmt.Fprintln(env.Stdout, "Nothing was changed. For one row alone, add --only.")
+		return nil
+	}
+	if err := s.MarkTransfer(id, !*off, *only, shown); err != nil {
+		return err
+	}
+	fmt.Fprintln(env.Stdout, "Done.")
+	return nil
+}
+
+func transfers(env Env) error {
+	s, err := open(env)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	list, err := s.Transfers()
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(env.Stdout, "kv remembers no transfers.")
+	}
+	for _, l := range list {
+		if err := printRow(env.Stdout, l.Newest, fmt.Sprintf("  (%d rows)", l.Rows)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // printRow shows a row to a person, with its number first.
@@ -296,6 +447,10 @@ func printReport(w io.Writer, r importer.FileReport, dryRun, person bool) {
 		}
 		if r.SkippedByCutover > 0 {
 			line("%d skipped, because of the migration cutover", r.SkippedByCutover)
+		}
+		if n := len(r.OtherBalances); n > 0 {
+			line("%d balances are not the same as in another file; the first ones stay. Lines: %s",
+				n, strings.Trim(fmt.Sprint(r.OtherBalances), "[]"))
 		}
 		if r.NotConverted > 0 {
 			line("%d in foreign money without an exchange rate; they are not in the totals", r.NotConverted)
@@ -395,7 +550,14 @@ func matchedAdd(arg string, env Env) error {
 		return err
 	}
 	fmt.Fprintf(env.Stdout, "Added %d:%d as a separate purchase.\n", batch, line)
-	return nil
+	marked, err := s.MarkedRow(batch, line)
+	if err == nil {
+		err = printTransfers(env.Stdout, marked, true)
+	}
+	if err != nil {
+		return err
+	}
+	return printBalances(env.Stdout, s, true)
 }
 
 // reviewLines is how many shops kv review shows without --all.

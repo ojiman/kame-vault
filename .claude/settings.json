@@ -37,7 +37,8 @@
       "Edit(/tests/acceptance/m3categories/**)",
       "Edit(/tests/acceptance/m4card/**)",
       "Edit(/tests/acceptance/m5page/**)",
-      "Edit(/tests/acceptance/m5check/**)"
+      "Edit(/tests/acceptance/m5check/**)",
+      "Edit(/tests/acceptance/m6bank/**)"
     ]
   },
   "sandbox": {

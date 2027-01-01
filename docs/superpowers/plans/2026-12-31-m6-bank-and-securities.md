@@ -95,7 +95,7 @@ it also names the two dates and the difference, and which days are checked.
 
 ## Tasks
 
-- [ ] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m6bank/`. The owner sees them as
+- [x] **Task 1: Acceptance tests and stubs.** `tests/acceptance/m6bank/`. The owner sees them as
   a list of examples, then locks them. One line each:
   - *File*: a made-up file gives the right rows: date with one and two digits, money in and
     out, memo. Only a heading line is fine.
@@ -132,9 +132,9 @@ it also names the two dates and the difference, and which days are checked.
     purchase counts once.
   - *Without a terminal*: only numbers. `kv transfer` needs a person.
   - *Database from M5*: opens, everything in it stays the same.
-- [ ] **Task 2: Plugin.** `plugins/sonybank`, with test data and golden files.
-- [ ] **Task 3: Balances.** `Balance`, schema v6, one value for each day, the check of the rows.
-- [ ] **Task 4: Transfer mark.** `kv transfer <row>` with `--only` and `--off`, and `kv transfer`
+- [x] **Task 2: Plugin.** `plugins/sonybank`, with test data and golden files.
+- [x] **Task 3: Balances.** `Balance`, schema v6, one value for each day, the check of the rows.
+- [x] **Task 4: Transfer mark.** `kv transfer <row>` with `--only` and `--off`, and `kv transfer`
   alone, which lists what kv remembers. The mark is decided before the category, at import and
   in `kv matched add`. `updateCategories` now skips rows that have a learned category, so it has
   to take the category from a row that becomes a transfer.

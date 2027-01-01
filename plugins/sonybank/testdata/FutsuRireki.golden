@@ -1,0 +1,88 @@
+{
+  "Transactions": [
+    {
+      "Line": 2,
+      "AccountRef": "ordinary",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 10
+      },
+      "Amount": {
+        "Minor": -1500,
+        "Currency": "JPY"
+      },
+      "Description": "EXAMPLE CARD",
+      "Memo": "",
+      "ExternalID": "",
+      "Hints": {
+        "Category": "",
+        "IsTransfer": null,
+        "IncludeInTotals": null
+      }
+    },
+    {
+      "Line": 3,
+      "AccountRef": "ordinary",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 10
+      },
+      "Amount": {
+        "Minor": -200,
+        "Currency": "JPY"
+      },
+      "Description": "EXAMPLE ATM",
+      "Memo": "EXAMPLE NOTE",
+      "ExternalID": "",
+      "Hints": {
+        "Category": "",
+        "IsTransfer": null,
+        "IncludeInTotals": null
+      }
+    },
+    {
+      "Line": 4,
+      "AccountRef": "ordinary",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 5
+      },
+      "Amount": {
+        "Minor": 10000,
+        "Currency": "JPY"
+      },
+      "Description": "EXAMPLE SALARY",
+      "Memo": "",
+      "ExternalID": "",
+      "Hints": {
+        "Category": "",
+        "IsTransfer": null,
+        "IncludeInTotals": null
+      }
+    }
+  ],
+  "Balances": [
+    {
+      "Line": 2,
+      "AccountRef": "ordinary",
+      "Date": {
+        "Year": 2099,
+        "Month": 1,
+        "Day": 10
+      },
+      "Amount": {
+        "Minor": 8300,
+        "Currency": "JPY"
+      },
+      "Rows": 2
+    }
+  ],
+  "Assets": null,
+  "SourcePeriod": null,
+  "Coverage": null,
+  "Statement": null,
+  "Warnings": null
+}

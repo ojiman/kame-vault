@@ -49,8 +49,10 @@ type FileReport struct {
 	Different        int // the stored row says something else; it was not changed
 	SkippedByCutover int
 
-	NotConverted   int   // inserted rows without a yen amount
-	DifferentLines []int // the lines of the Different rows, each line once
+	Transfers      []store.Transaction // inserted rows that kv marked as transfers
+	OtherBalances  []int               // lines of balances where another file has another one
+	NotConverted   int                 // inserted rows without a yen amount
+	DifferentLines []int               // the lines of the Different rows, each line once
 	Warnings       []string
 	Reason         string // why the file was refused; it can name accounts
 	PublicReason   string // the same without account names
@@ -160,7 +162,7 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 		return refused(parseProblem(err))
 	}
 	res, err := s.Import(store.ImportFile{
-		PluginID: p.Info().ID, Name: f.name, SHA256: f.sha256(), Time: f.time, Result: result,
+		PluginID: p.Info().ID, FromBank: p.Info().Kind == pluginkit.KindBank, Name: f.name, SHA256: f.sha256(), Time: f.time, Result: result,
 		InInbox: InboxMEFile(s), DryRun: o.DryRun, Again: o.Again,
 	}, func() error { return archive(s.Dir(), f) })
 	if refusal := (store.Refusal{}); errors.As(err, &refusal) {
@@ -178,6 +180,7 @@ func importFile(s *store.Store, f file, o Options) (FileReport, error) {
 	report.Batch = res.Batch
 	report.Inserted, report.AlreadyStored, report.Different = res.Inserted, res.AlreadyStored, res.Different
 	report.SkippedByCutover, report.Gaps, report.Unchecked = res.Skipped, res.Gaps, res.Unchecked
+	report.Transfers, report.OtherBalances = res.Transfers, res.OtherBalances
 	report.NotConverted, report.DifferentLines = res.NotConverted, res.DifferentLines
 	for _, w := range result.Warnings {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("line %d: the plugin has a remark", w.Line))

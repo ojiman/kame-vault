@@ -22,6 +22,7 @@ import (
 // ImportFile is one file that a plugin has read.
 type ImportFile struct {
 	PluginID string
+	FromBank bool      // the plugin is for banks
 	Name     string    // without folder
 	SHA256   string    // of its bytes, in hex
 	Time     time.Time // when the file was last changed
@@ -43,8 +44,10 @@ type ImportResult struct {
 
 	Skipped int // by the cutover
 
-	NotConverted   int   // inserted rows without a yen amount
-	DifferentLines []int // sorted, every line once
+	Transfers      []Transaction // inserted rows that kv marked, because it remembers them as transfers
+	OtherBalances  []int         // lines of balances where another file has another one
+	NotConverted   int           // inserted rows without a yen amount
+	DifferentLines []int         // sorted, every line once
 
 	Gaps      []Gap    // days after the cutover that no file covers
 	Unchecked []string // accounts where no file says which days it covers
@@ -70,6 +73,12 @@ type row struct {
 	content  string // identity and flags: what two files can disagree about
 }
 
+// balance is a balance of the file with its account.
+type balance struct {
+	pluginkit.Balance
+	account string
+}
+
 // Import stores the new rows of a file, or nothing at all. It calls beforeCommit
 // when everything is ready; if that fails, nothing is stored. A file that cannot
 // be imported gives a Refusal.
@@ -87,7 +96,7 @@ func (s *Store) Import(f ImportFile, beforeCommit func() error) (ImportResult, e
 				return nil
 			}
 		}
-		rows, err := prepare(tx, f)
+		rows, balances, err := prepare(tx, f)
 		if err != nil {
 			return err
 		}
@@ -99,6 +108,12 @@ func (s *Store) Import(f ImportFile, beforeCommit func() error) (ImportResult, e
 			return err
 		}
 		if res, err = s.insertFile(tx, f, rows, keep); err != nil {
+			return err
+		}
+		if res.OtherBalances, err = storeBalances(tx, res.Batch, balances); err != nil {
+			return err
+		}
+		if res.Transfers, err = markedRows(tx, res.Batch, 0); err != nil {
 			return err
 		}
 		if _, err := updateCategories(tx, s.categories, "import_batch_id = ?", res.Batch); err != nil {
@@ -146,6 +161,9 @@ func fileKey(f ImportFile) string {
 	for _, t := range f.Result.Transactions {
 		refs = append(refs, t.AccountRef)
 	}
+	for _, b := range f.Result.Balances {
+		refs = append(refs, b.AccountRef+" balance "+b.Date.String())
+	}
 	slices.Sort(refs)
 	return hash(append(parts, slices.Compact(refs)...)...)
 }
@@ -162,9 +180,9 @@ func hash(parts ...string) string {
 
 // prepare finds the accounts of all rows and checks everything that can be wrong
 // with a file before anything is written.
-func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
+func prepare(tx *sql.Tx, f ImportFile) ([]row, []balance, error) {
 	if len(f.Result.Assets) > 0 && f.PluginID != migrationPlugin {
-		return nil, refuse("only the migration can have asset totals")
+		return nil, nil, refuse("only the migration can have asset totals")
 	}
 	type account struct {
 		id       string
@@ -180,7 +198,7 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 		accounts[ref] = a
 		return ref, err
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var unknown []string
@@ -189,21 +207,26 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 			unknown = append(unknown, t.AccountRef)
 		}
 	}
+	for _, b := range f.Result.Balances {
+		if _, ok := accounts[b.AccountRef]; !ok && !slices.Contains(unknown, b.AccountRef) {
+			unknown = append(unknown, b.AccountRef)
+		}
+	}
 	if len(unknown) > 0 {
 		slices.Sort(unknown)
-		return nil, Refusal{
+		return nil, nil, Refusal{
 			Reason: fmt.Sprintf("these accounts are not in kv.json (account_refs, plugin %q): %q", f.PluginID, unknown),
 			Public: fmt.Sprintf("%d accounts are not in kv.json (account_refs, plugin %q)", len(unknown), f.PluginID),
 		}
 	}
 
 	if err := checkIDs(tx, f); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	for _, a := range f.Result.Assets {
 		if a.Date != a.Date.AddDays(0) {
-			return nil, refuse("line %d: there is no such date", a.Line)
+			return nil, nil, refuse("line %d: there is no such date", a.Line)
 		}
 	}
 	rows := make([]row, 0, len(f.Result.Transactions))
@@ -212,28 +235,35 @@ func prepare(tx *sql.Tx, f ImportFile) ([]row, error) {
 	for _, t := range f.Result.Transactions {
 		a := accounts[t.AccountRef]
 		if t.Line < 1 || lines[t.Line] {
-			return nil, refuse("line %d: the plugin gave this line number to two rows, or it is not a line", t.Line)
+			return nil, nil, refuse("line %d: the plugin gave this line number to two rows, or it is not a line", t.Line)
 		}
 		lines[t.Line] = true
 		if t.Date != t.Date.AddDays(0) {
-			return nil, refuse("line %d: there is no such date", t.Line)
+			return nil, nil, refuse("line %d: there is no such date", t.Line)
 		}
 		if _, err := money.MinorDigits(t.Amount.Currency); err != nil {
-			return nil, refuse("line %d: kv does not know this currency", t.Line)
+			return nil, nil, refuse("line %d: kv does not know this currency", t.Line)
 		}
 		r := row{Transaction: t, account: a.id, migrated: a.migrated}
 		r.identity = hash(a.id, t.Date.String(), t.Amount.Currency, fmt.Sprint(t.Amount.Minor), normalize(t.Description))
 		r.content = r.identity + flags(t.Hints.IsTransfer, t.Hints.IncludeInTotals)
 		if t.ExternalID != "" {
 			if c, ok := ids[t.ExternalID]; ok && c != r.content {
-				return nil, refuse("line %d: another line has the same ID, but other contents", t.Line)
+				return nil, nil, refuse("line %d: another line has the same ID, but other contents", t.Line)
 			}
 			ids[t.ExternalID] = r.content
 		}
 		rows = append(rows, r)
 	}
 	slices.SortFunc(rows, func(a, b row) int { return cmp.Compare(a.Line, b.Line) })
-	return rows, nil
+	var balances []balance
+	for _, b := range f.Result.Balances {
+		if b.Date != b.Date.AddDays(0) || b.Rows < 1 {
+			return nil, nil, refuse("line %d: the plugin gave a balance without a day or without rows", b.Line)
+		}
+		balances = append(balances, balance{b, accounts[b.AccountRef].id})
+	}
+	return rows, balances, nil
 }
 
 // checkIDs is the rule that a plugin gives every row an ID, or no row. Rows with
@@ -344,6 +374,11 @@ func (s *Store) insertFile(tx *sql.Tx, f ImportFile, rows, keep []row) (ImportRe
 	}
 	if res.Batch, err = insertBatch(tx, f, sourcePeriod, res); err != nil {
 		return res, err
+	}
+	if f.FromBank {
+		if _, err := tx.Exec("INSERT INTO bank_batches (batch_id) VALUES (?)", res.Batch); err != nil {
+			return res, fmt.Errorf("database: %w", err)
+		}
 	}
 	for _, r := range add {
 		converted, err := s.insertTransaction(tx, f.PluginID, res.Batch, sourcePeriod, r)
@@ -514,7 +549,8 @@ func (s *Store) insertTransaction(tx *sql.Tx, plugin string, batch int64, source
 	if err != nil {
 		return false, fmt.Errorf("database: %w", err)
 	}
-	return yen != nil, nil
+	// Before the category, because a transfer gets none (design §6.8).
+	return yen != nil, markLearned(tx, batch, r.Line)
 }
 
 // insertBatchAccounts marks the account refs as used, and records the first and
